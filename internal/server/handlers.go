@@ -34,24 +34,30 @@ func requirePost(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// POST /api/browse?filter=srt|video → {"paths": [...]} (empty when cancelled)
+// POST /api/browse → {"files": [{"path", "kind": "video|subtitle|other"}]} (empty when cancelled).
+// One dialog for both kinds; the UI decides the queue mode from the kinds.
 func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	if !requirePost(w, r) {
 		return
 	}
-	f := platform.FilterVideo
-	if r.URL.Query().Get("filter") == "srt" {
-		f = platform.FilterSubtitles
-	}
-	paths, err := platform.PickFiles(f)
+	paths, err := platform.PickFiles("Add video or subtitle files",
+		platform.FileFilter{Name: "Video and subtitles", Exts: append(append([]string{}, media.VideoExts...), media.SubtitleExts...)},
+		platform.FileFilter{Name: "Video", Exts: media.VideoExts},
+		platform.FileFilter{Name: "Subtitles", Exts: media.SubtitleExts},
+	)
 	if err != nil {
 		http.Error(w, "dialog error: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if paths == nil {
-		paths = []string{}
+	type file struct {
+		Path string     `json:"path"`
+		Kind media.Kind `json:"kind"`
 	}
-	writeJSON(w, map[string]any{"paths": paths})
+	files := make([]file, len(paths))
+	for i, p := range paths {
+		files[i] = file{Path: p, Kind: media.KindOf(p)}
+	}
+	writeJSON(w, map[string]any{"files": files})
 }
 
 // GET /api/status → {"running": bool}
@@ -153,6 +159,25 @@ type batchItem struct {
 	Title       string `json:"title"`
 }
 
+// checkSingleKind enforces the queue rule: either only videos or only subtitle files.
+func checkSingleKind(items []batchItem) error {
+	videos := 0
+	for _, it := range items {
+		switch {
+		case it.VideoFile != "" && it.SRTFile != "":
+			return fmt.Errorf("item has both video_file and srt_file")
+		case it.VideoFile != "":
+			videos++
+		case it.SRTFile == "":
+			return fmt.Errorf("item has neither video_file nor srt_file")
+		}
+	}
+	if videos != 0 && videos != len(items) {
+		return fmt.Errorf("mixed queue: use either only video files or only subtitle files")
+	}
+	return nil
+}
+
 // POST /api/batch → SSE stream. Extracts (if needed) and translates every item,
 // file_parallel files at a time, all sharing one RPM limiter.
 func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
@@ -171,6 +196,10 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := decodeJSON(r, &req); err != nil || len(req.Items) == 0 {
 		http.Error(w, "items required", http.StatusBadRequest)
+		return
+	}
+	if err := checkSingleKind(req.Items); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if req.FileParallel < 1 {

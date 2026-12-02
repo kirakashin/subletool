@@ -23,13 +23,14 @@ var errNoWebView2 = errors.New("Microsoft Edge WebView2 Runtime is not available
 
 // runWindow shows the UI at url in a native window and blocks until it is closed.
 func runWindow(url string) error {
+	width, height := windowSize()
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus: true,
 		DataPath:  filepath.Join(appDataDir(), "WebView2"),
 		WindowOptions: webview2.WindowOptions{
 			Title:  "SubTool",
-			Width:  1180,
-			Height: 860,
+			Width:  width,
+			Height: height,
 			IconId: 1, // go-winres stores the app icon as group icon #1
 			Center: true,
 		},
@@ -54,11 +55,39 @@ func appDataDir() string {
 }
 
 var (
-	kernel32         = syscall.NewLazyDLL("kernel32.dll")
-	procAttachConsol = kernel32.NewProc("AttachConsole")
-	user32           = syscall.NewLazyDLL("user32.dll")
-	procMessageBoxW  = user32.NewProc("MessageBoxW")
+	kernel32                  = syscall.NewLazyDLL("kernel32.dll")
+	procAttachConsole         = kernel32.NewProc("AttachConsole")
+	user32                    = syscall.NewLazyDLL("user32.dll")
+	procMessageBoxW           = user32.NewProc("MessageBoxW")
+	procGetDpiForSystem       = user32.NewProc("GetDpiForSystem")
+	procSystemParametersInfoW = user32.NewProc("SystemParametersInfoW")
 )
+
+// Preferred window size in logical (100%-scale) pixels.
+const prefWidth, prefHeight = 1100, 920
+
+// windowSize returns the initial window size in physical pixels.
+// The manifest makes the process per-monitor DPI aware, so window sizes are physical:
+// scale the preferred size by the system DPI and keep it within 92% of the work area
+// (e.g. on 2194×1234 at 175% a fixed 1180×860 showed only half of the UI).
+func windowSize() (uint, uint) {
+	scale := 1.0
+	if procGetDpiForSystem.Find() == nil { // Windows 10 1607+
+		if dpi, _, _ := procGetDpiForSystem.Call(); dpi > 0 {
+			scale = float64(dpi) / 96
+		}
+	}
+	w, h := prefWidth*scale, prefHeight*scale
+
+	var work struct{ Left, Top, Right, Bottom int32 }
+	const spiGetWorkArea = 0x0030
+	if ok, _, _ := procSystemParametersInfoW.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&work)), 0); ok != 0 {
+		w = min(w, 0.92*float64(work.Right-work.Left))
+		h = min(h, 0.92*float64(work.Bottom-work.Top))
+	}
+	log.Printf("window: scale %.2f, work area %dx%d -> %.0fx%.0f px", scale, work.Right-work.Left, work.Bottom-work.Top, w, h)
+	return uint(w), uint(h)
+}
 
 // attachParentConsole reconnects stdout/stderr to the terminal SubTool was started from.
 // Release builds use the GUI subsystem (no console window on double-click),
@@ -69,7 +98,7 @@ func attachParentConsole() bool {
 		return true // console-subsystem build, or output redirected to a file/pipe
 	}
 	const attachParentProcess = ^uintptr(0) // (DWORD)-1
-	if r, _, _ := procAttachConsol.Call(attachParentProcess); r == 0 {
+	if r, _, _ := procAttachConsole.Call(attachParentProcess); r == 0 {
 		return false
 	}
 	f, err := os.OpenFile("CONOUT$", os.O_WRONLY, 0)

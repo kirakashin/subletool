@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/kirakashin/subtool/internal/events"
+	"github.com/kirakashin/subtool/internal/platform"
 )
 
 // Stream is one subtitle stream of a video file.
@@ -47,13 +48,15 @@ func Probe(ctx context.Context, videoFile string) ([]Stream, error) {
 	if err := lookTool("ffprobe"); err != nil {
 		return nil, err
 	}
-	out, err := exec.CommandContext(ctx, "ffprobe",
+	cmd := exec.CommandContext(ctx, "ffprobe",
 		"-v", "error",
 		"-select_streams", "s",
 		"-show_entries", "stream=index,codec_name:stream_tags=language,title",
 		"-of", "json",
 		videoFile,
-	).Output()
+	)
+	platform.HideConsole(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
@@ -155,6 +158,7 @@ func Extract(ctx context.Context, log events.Sink, videoFile string, s Stream) (
 	args = append(args, outPath)
 
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	platform.HideConsole(cmd)
 	cmd.Stderr = &errorLineWriter{log: log}
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {

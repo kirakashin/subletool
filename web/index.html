@@ -48,6 +48,13 @@ details[open]>summary::before{transform:rotate(90deg)}
 .field{display:flex;flex-direction:column;gap:4px}
 .field label{font-size:.78rem;color:var(--muted)}
 
+/* Queue mode + notices */
+.mode-chip{font-size:11px;padding:3px 9px;border-radius:99px;background:#1a2b3d;color:var(--accent);font-weight:600}
+#notice{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--err);background:#2a1010;color:#f3b0ae;
+  border-radius:var(--r);padding:9px 12px;margin-bottom:12px;font-size:13px}
+#notice-text{flex:1;white-space:pre-line}
+.notice-close{background:none;border:none;color:inherit;cursor:pointer;padding:0 2px;font-size:13px}
+
 /* Uniform stream picker */
 #uniform-picker{display:none;border:1px solid var(--warn);border-radius:var(--r);padding:10px 12px;margin-bottom:12px;background:#1e1600}
 #uniform-picker .up-title{font-size:.75rem;color:var(--warn);margin-bottom:8px;text-transform:uppercase;letter-spacing:.08em}
@@ -144,12 +151,18 @@ details[open]>summary::before{transform:rotate(90deg)}
 <div class="card">
   <div class="card-title">File Queue</div>
 
-  <!-- Add buttons -->
+  <!-- Add / clear -->
   <div class="row" style="margin-bottom:12px">
-    <button onclick="addFiles('srt')">+ SRT / VTT / ASS</button>
-    <button onclick="addFiles('video')">+ Video files</button>
+    <button id="btn-add" onclick="addFiles()" title="Video files (extract + translate) or subtitle files (translate) — not both">+ Add files</button>
     <button class="danger" onclick="clearQueue()" id="btn-clear" disabled>Clear all</button>
+    <span id="queue-mode" class="mode-chip" style="display:none"></span>
     <span id="queue-summary" style="font-size:12px;color:var(--muted);margin-left:4px"></span>
+  </div>
+
+  <!-- Queue rule violations etc. -->
+  <div id="notice" role="alert" style="display:none">
+    <span id="notice-text"></span>
+    <button class="notice-close" onclick="hideNotice()" title="Dismiss">✕</button>
   </div>
 
   <!-- Global stream picker — shown when all videos share identical tracks -->
@@ -182,7 +195,8 @@ details[open]>summary::before{transform:rotate(90deg)}
 
 // ── State ─────────────────────────────────────────────────────────────────────
 const S = {
-  files: [],        // [{id, path, name, type, status, pct, streams, selStream, probeErr}]
+  files: [],        // [{id, path, name, type: 'video'|'subtitle', status, pct, streams, selStream, probeErr}]
+  jobFiles: [],     // files sent with the running job, in item order (SSE file_index is 1-based into this)
   nextId: 0,
   running: false,
   uniform: false,   // all video files have same stream layout
@@ -219,30 +233,61 @@ function esc(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
-function isVideoExt(p) {
-  return /\.(mkv|mp4|avi|mov|m4v|webm)$/i.test(p);
-}
-function isSrtExt(p) {
-  return /\.(srt|vtt|ass)$/i.test(p);
-}
 function basename(p) {
   return p.replace(/\\/g, '/').split('/').pop();
 }
 
+// ── Notice (queue rule violations) ────────────────────────────────────────────
+let _noticeTimer = null;
+function showNotice(text) {
+  $('notice-text').textContent = text;
+  $('notice').style.display = 'flex';
+  clearTimeout(_noticeTimer);
+  _noticeTimer = setTimeout(hideNotice, 10000);
+}
+function hideNotice() { $('notice').style.display = 'none'; }
+
 // ── Queue management ──────────────────────────────────────────────────────────
-async function addFiles(filter) {
+// The queue holds either only video files (extract + translate) or only subtitle files (translate).
+const MODE_LABEL = { video: '🎬 Video → extract + translate', subtitle: '📄 Subtitles → translate' };
+const KIND_NAME  = { video: 'video files', subtitle: 'subtitle files' };
+
+function queueMode() { return S.files.length ? S.files[0].type : null; }
+
+async function addFiles() {
   try {
-    const r = await fetch('/api/browse?filter=' + filter + '&multi=1', { method: 'POST' });
+    const r = await fetch('/api/browse', { method: 'POST' });
     if (!r.ok) { err('Browse error: ' + await r.text()); return; }
-    const { paths } = await r.json();
-    if (!paths || !paths.length) return;
+    const { files } = await r.json();
+    if (!files || !files.length) return;
+
+    const unsupported = files.filter(f => f.kind === 'other');
+    const picked = files.filter(f => f.kind !== 'other');
+    const kinds = new Set(picked.map(f => f.kind));
+    const skipped = unsupported.length
+      ? '\nUnsupported, skipped: ' + unsupported.map(f => basename(f.path)).join(', ')
+      : '';
+
+    if (kinds.size > 1) {
+      showNotice('You picked both video and subtitle files. Pick either only videos or only subtitles — nothing was added.');
+      return;
+    }
+    if (!picked.length) { showNotice('No supported files selected.' + skipped); return; }
+
+    const kind = picked[0].kind;
+    const mode = queueMode();
+    if (mode && mode !== kind) {
+      showNotice('The queue already has ' + KIND_NAME[mode] + '. Remove them (Clear all) to switch to ' +
+        KIND_NAME[kind] + ', or add more ' + KIND_NAME[mode] + ' — nothing was added.');
+      return;
+    }
+    if (skipped) showNotice(skipped.trim()); else hideNotice();
 
     const existing = new Set(S.files.map(f => f.path));
     let added = 0;
-    for (const p of paths) {
-      if (!p || existing.has(p)) continue;
-      const type = isVideoExt(p) ? 'video' : 'srt';
-      S.files.push({ id: S.nextId++, path: p, name: basename(p), type, status: 'pending', pct: 0, streams: null, selStream: null, probeErr: null });
+    for (const { path } of picked) {
+      if (existing.has(path)) continue;
+      S.files.push({ id: S.nextId++, path, name: basename(path), type: kind, status: 'pending', pct: 0, streams: null, selStream: null, probeErr: null });
       added++;
     }
 
@@ -442,6 +487,11 @@ function renderQueue() {
     qel.appendChild(div);
   });
 
+  // Mode chip
+  const mode = queueMode();
+  $('queue-mode').style.display = mode ? 'inline-block' : 'none';
+  $('queue-mode').textContent = mode ? MODE_LABEL[mode] : '';
+
   // Summary
   const total = S.files.length;
   const done = S.files.filter(f => f.status === 'done').length;
@@ -479,12 +529,13 @@ function canRun() {
   const needStream = S.files.filter(f => f.type === 'video' && f.status === 'ready');
   if (needStream.some(f => !f.selStream)) return false;
   // Must have at least one actionable file
-  const actionable = S.files.filter(f => f.status === 'ready' || f.type === 'srt');
+  const actionable = S.files.filter(f => f.status === 'ready' || f.type === 'subtitle');
   return actionable.length > 0;
 }
 
 function refreshBtns() {
   $('btn-run').disabled    = !canRun();
+  $('btn-add').disabled    = S.running;
   $('btn-clear').disabled  = S.running || S.files.length === 0;
   $('btn-cancel').style.display = S.running ? 'inline-block' : 'none';
 }
@@ -586,7 +637,7 @@ async function streamJob(url, body) {
 function handleEv(ev) {
   // Per-file events
   if (ev.type === 'file_status' && ev.file_index > 0) {
-    const f = S.files[ev.file_index - 1];
+    const f = S.jobFiles[ev.file_index - 1];
     if (f) {
       f.status = ev.file_status;
       if (ev.file_status === 'done') f.pct = 100;
@@ -596,7 +647,7 @@ function handleEv(ev) {
     return;
   }
   if (ev.type === 'file_progress' && ev.file_index > 0) {
-    const f = S.files[ev.file_index - 1];
+    const f = S.jobFiles[ev.file_index - 1];
     if (f) { f.pct = ev.pct || 0; updateFileRowBar(f); }
     return;
   }
@@ -661,8 +712,9 @@ function opts() {
 
 function runBatch() {
   const items = [];
+  const jobFiles = [];
   for (const f of S.files) {
-    if (f.type === 'srt') {
+    if (f.type === 'subtitle') {
       items.push({ srt_file: f.path });
     } else if (f.type === 'video' && f.selStream) {
       const s = f.selStream;
@@ -671,18 +723,15 @@ function runBatch() {
         stream_index: s.index, selection_n: s.selection_n,
         codec: s.codec||'', language: s.language||'', title: s.title||''
       });
+    } else {
+      continue; // failed_probe videos are skipped
     }
-    // failed_probe files are skipped silently
+    jobFiles.push(f);
   }
   if (!items.length) return;
 
-  // Reset status for actionable files
-  S.files.forEach((f, i) => {
-    if (f.type === 'srt' || (f.type === 'video' && f.selStream)) {
-      f.status = 'pending';
-      f.pct = 0;
-    }
-  });
+  S.jobFiles = jobFiles;
+  jobFiles.forEach(f => { f.status = 'pending'; f.pct = 0; });
   renderQueue();
 
   streamJob('/api/batch', { items, ...opts() });

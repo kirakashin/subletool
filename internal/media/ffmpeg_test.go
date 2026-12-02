@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+func TestKindOf(t *testing.T) {
+	for p, want := range map[string]Kind{
+		"a.MKV": KindVideo, "a.mks": KindVideo, "x/y.m2ts": KindVideo,
+		"a.srt": KindSubtitle, "a.ASS": KindSubtitle, "a.ssa": KindSubtitle, "a.vtt": KindSubtitle,
+		"a.sup": KindOther, "a.txt": KindOther, "noext": KindOther,
+	} {
+		if got := KindOf(p); got != want {
+			t.Errorf("KindOf(%q) = %s, want %s", p, got, want)
+		}
+	}
+}
+
 func TestOutputPath(t *testing.T) {
 	dir := filepath.Join("films", "x")
 	video := filepath.Join(dir, "Movie.2026.mkv")
