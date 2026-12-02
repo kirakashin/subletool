@@ -1,25 +1,25 @@
 # Release build: push a tag like v0.2.0 → GitHub Actions runs `goreleaser release`.
 # Local dry run: go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean
 version: 2
-project_name: subtool
+project_name: subletool
 
 before:
   hooks:
-    - go generate ./... # Windows icon resources (cmd/subtool/rsrc_windows_*.syso)
+    - go generate ./... # Windows icon resources (cmd/subletool/rsrc_windows_*.syso)
 
 builds:
-  # Windows: GUI subsystem → app window without a console (subtool -browser still works from a terminal).
+  # Windows: GUI subsystem → app window without a console (subletool -browser still works from a terminal).
   - id: windows
-    main: ./cmd/subtool
-    binary: subtool
+    main: ./cmd/subletool
+    binary: subletool
     env: [CGO_ENABLED=0]
     goos: [windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags: ["-s -w -H=windowsgui -X main.version={{ .Version }}"]
   - id: unix
-    main: ./cmd/subtool
-    binary: subtool
+    main: ./cmd/subletool
+    binary: subletool
     env: [CGO_ENABLED=0]
     goos: [darwin, linux]
     goarch: [amd64, arm64]

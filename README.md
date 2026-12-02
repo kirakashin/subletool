@@ -1,4 +1,6 @@
-# SubTool
+# SubLETool
+
+**Sub**title **L**anguage **E**xchange **Tool** — «саблезуб» для субтитров.
 
 Извлекает субтитры из видео и переводит их через OpenAI API. Один исполняемый файл.
 На Windows открывается собственным окном (WebView2), на macOS и Linux — в браузере.
@@ -13,9 +15,9 @@
 
 ## Установка
 
-Скачать архив под свою систему из [Releases](../../releases), распаковать, запустить `subtool`.
+Скачать архив под свою систему из [Releases](../../releases), распаковать, запустить `subletool`.
 
-- **macOS**: файл не подписан. При первом запуске: `xattr -d com.apple.quarantine ./subtool`, затем `./subtool`.
+- **macOS**: файл не подписан. При первом запуске: `xattr -d com.apple.quarantine ./subletool`, затем `./subletool`.
 - **Linux**: для окна выбора файлов нужен `zenity` (или `kdialog`) — на большинстве десктопов он уже есть.
 
 Также нужно:
@@ -26,11 +28,11 @@
 ## Запуск
 
 ```
-subtool                 # Windows: окно приложения; macOS/Linux: браузер
-subtool -browser        # открыть в браузере вместо окна
-subtool -no-browser     # только напечатать ссылку
-subtool -port 8080      # фиксированный порт вместо случайного
-subtool -version
+subletool                 # Windows: окно приложения; macOS/Linux: браузер
+subletool -browser        # открыть в браузере вместо окна
+subletool -no-browser     # только напечатать ссылку
+subletool -port 8080      # фиксированный порт вместо случайного
+subletool -version
 ```
 
 Сервер слушает только `127.0.0.1` и пускает лишь по ссылке со случайным токеном, которую печатает при старте,
@@ -41,13 +43,13 @@ subtool -version
 Нужен Go (версия — в `go.mod`).
 
 ```sh
-.\build.ps1                         # Windows: иконка + окно без консоли → subtool.exe
+.\build.ps1                         # Windows: иконка + окно без консоли → subletool.exe
 .\build.ps1 -Console                # то же, но с консолью (видно логи)
-go build -o subtool ./cmd/subtool   # macOS / Linux
+go build -o subletool ./cmd/subletool   # macOS / Linux
 go test ./...
 ```
 
-Без консоли логи пишутся в `%LOCALAPPDATA%\SubTool\subtool.log`.
+Без консоли логи пишутся в `%LOCALAPPDATA%\SubLETool\subletool.log`.
 
 Релиз: запушить тег `vX.Y.Z` — GitHub Actions соберёт все платформы через GoReleaser
 и возьмёт описание из соответствующего раздела [CHANGELOG.md](CHANGELOG.md).

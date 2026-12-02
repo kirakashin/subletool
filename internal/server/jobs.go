@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kirakashin/subtool/internal/events"
+	"github.com/kirakashin/subletool/internal/events"
 )
 
 // startJob claims the single job slot. Returns false if a job is already running.

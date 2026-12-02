@@ -1,8 +1,8 @@
-// Command subtool starts the local SubTool server and shows the UI —
+// Command subletool starts the local SubLETool server and shows the UI —
 // in a native window on Windows, in the default browser elsewhere or with -browser.
 package main
 
-//go:generate go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64,arm64 --manifest gui --icon ../../assets/icon.png --product-name SubTool --file-description "SubTool" --out rsrc
+//go:generate go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64,arm64 --manifest gui --icon ../../assets/icon.png --product-name SubLETool --file-description "SubLETool" --out rsrc
 
 import (
 	"context"
@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kirakashin/subtool/internal/platform"
-	"github.com/kirakashin/subtool/internal/server"
+	"github.com/kirakashin/subletool/internal/platform"
+	"github.com/kirakashin/subletool/internal/server"
 )
 
 // version is set at release time: -ldflags "-X main.version=1.2.3".
@@ -36,10 +36,11 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Println("subtool", version)
+		fmt.Println("subletool", version)
 		return
 	}
 	windowMode := !*browser && !*noBrowser
+	migrateAppData()
 
 	// Without a console (double-click on a GUI build) logs go to a file for troubleshooting.
 	if !hasConsole {
@@ -53,15 +54,16 @@ func main() {
 	}
 
 	if *noBrowser && !hasConsole {
-		fatal("-no-browser needs a console to print the link: run SubTool from a terminal.")
+		fatal("-no-browser needs a console to print the link: run SubLETool from a terminal.")
 	}
 
 	srv, err := server.Listen(*port)
 	if err != nil {
 		fatal("Cannot start server: %v", err)
 	}
+	srv.SetConfigDir(appDataDir())
 	url := srv.URL()
-	log.Printf("SubTool %s at %s", version, srv.Addr()) // never log the token
+	log.Printf("SubLETool %s at %s", version, srv.Addr()) // never log the token
 	go func() {
 		if err := srv.Serve(); err != nil {
 			fatal("server: %v", err)
@@ -75,12 +77,12 @@ func main() {
 			return
 		}
 		log.Printf("app window unavailable: %v — falling back to the browser", err)
-		showError("SubTool", fmt.Sprintf("%v.\n\nSubTool will open in your browser instead.\n"+
+		showError("SubLETool", fmt.Sprintf("%v.\n\nSubLETool will open in your browser instead.\n"+
 			"To get the app window, install the WebView2 Runtime from microsoft.com.", err))
 	}
 
 	if hasConsole {
-		fmt.Printf("SubTool %s\n", version)
+		fmt.Printf("SubLETool %s\n", version)
 		fmt.Printf("Open: %s\n", url)
 		fmt.Println("Press Ctrl+C to exit.")
 	}
@@ -128,12 +130,28 @@ func shutdown(srv *server.Server) {
 	srv.Shutdown(ctx)
 }
 
+// appDataDir holds settings, the log file and the WebView2 profile.
+func appDataDir() string { return filepath.Join(appDataBase(), "SubLETool") }
+
+// migrateAppData moves the data folder of the app's former name (SubTool) to the new one.
+func migrateAppData() {
+	old, cur := filepath.Join(appDataBase(), "SubTool"), appDataDir()
+	if _, err := os.Stat(cur); err == nil {
+		return
+	}
+	if fi, err := os.Stat(old); err == nil && fi.IsDir() {
+		if err := os.Rename(old, cur); err != nil {
+			log.Printf("could not move %s to %s: %v", old, cur, err)
+		}
+	}
+}
+
 func openLogFile() *os.File {
 	dir := appDataDir()
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return nil
 	}
-	path := filepath.Join(dir, "subtool.log")
+	path := filepath.Join(dir, "subletool.log")
 	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
 	if fi, err := os.Stat(path); err == nil && fi.Size() > 1<<20 {
 		flags |= os.O_TRUNC // keep the log small
@@ -152,7 +170,7 @@ func fatal(format string, args ...any) {
 	if hasConsole {
 		fmt.Fprintln(os.Stderr, msg)
 	} else {
-		showError("SubTool", msg)
+		showError("SubLETool", msg)
 	}
 	os.Exit(1)
 }

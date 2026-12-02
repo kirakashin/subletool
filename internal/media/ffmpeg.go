@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kirakashin/subtool/internal/events"
-	"github.com/kirakashin/subtool/internal/platform"
+	"github.com/kirakashin/subletool/internal/events"
+	"github.com/kirakashin/subletool/internal/platform"
 )
 
 // Stream is one subtitle stream of a video file.
@@ -43,7 +43,7 @@ func lookTool(name string) error {
 	default:
 		hint = "sudo apt install ffmpeg (or your distro's package manager)"
 	}
-	return fmt.Errorf("%s not found in PATH — install ffmpeg: %s, then restart SubTool", name, hint)
+	return fmt.Errorf("%s not found in PATH — install ffmpeg: %s, then restart SubLETool", name, hint)
 }
 
 // Probe lists the subtitle streams of videoFile.

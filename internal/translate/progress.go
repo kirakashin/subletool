@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/kirakashin/subtool/internal/subs"
+	"github.com/kirakashin/subletool/internal/subs"
 )
 
 const progressVersion = 2

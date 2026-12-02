@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/kirakashin/subtool/web"
+	"github.com/kirakashin/subletool/web"
 )
 
 // Server serves the UI and API on a loopback listener.
@@ -29,6 +29,8 @@ type Server struct {
 	token  string
 	cookie string // per-port name: two instances on 127.0.0.1 must not overwrite each other's cookie
 	hosts  map[string]bool
+
+	configDir string // settings.json lives here (SetConfigDir)
 
 	lastSeen atomic.Int64 // unix nanos of the last API request (idle exit)
 
@@ -55,7 +57,7 @@ func Listen(port int) (*Server, error) {
 	s := &Server{
 		ln:     ln,
 		token:  hex.EncodeToString(b),
-		cookie: "subtool_" + p,
+		cookie: "subletool_" + p,
 		hosts:  map[string]bool{"127.0.0.1:" + p: true, "localhost:" + p: true},
 		paths:  map[string]bool{},
 	}
@@ -89,6 +91,7 @@ func (s *Server) Serve() error {
 	mux.HandleFunc("/api/batch", s.handleBatch)
 	mux.HandleFunc("/api/cancel", s.handleCancel)
 	mux.HandleFunc("/api/key", s.handleKey)
+	mux.HandleFunc("/api/settings", s.handleSettings)
 
 	srv := &http.Server{
 		Handler:     s.guard(mux),
@@ -128,7 +131,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		}
 		c, err := r.Cookie(s.cookie)
 		if err != nil || !s.tokenMatches(c.Value) {
-			http.Error(w, "SubTool: сессия не найдена — закройте эту вкладку и запустите SubTool заново.", http.StatusForbidden)
+			http.Error(w, "SubLETool: сессия не найдена — закройте эту вкладку и запустите SubLETool заново.", http.StatusForbidden)
 			return
 		}
 		s.lastSeen.Store(time.Now().UnixNano())

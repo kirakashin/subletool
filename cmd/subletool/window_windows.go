@@ -11,7 +11,7 @@ import (
 
 	webview2 "github.com/jchv/go-webview2"
 
-	"github.com/kirakashin/subtool/internal/platform"
+	"github.com/kirakashin/subletool/internal/platform"
 )
 
 // The WebView2 window must be created and run on the same OS thread.
@@ -28,7 +28,7 @@ func runWindow(url string) error {
 		AutoFocus: true,
 		DataPath:  filepath.Join(appDataDir(), "WebView2"),
 		WindowOptions: webview2.WindowOptions{
-			Title:  "SubTool",
+			Title:  "SubLETool",
 			Width:  width,
 			Height: height,
 			IconId: 1, // go-winres stores the app icon as group icon #1
@@ -47,13 +47,12 @@ func runWindow(url string) error {
 	return nil
 }
 
-// appDataDir is %LOCALAPPDATA%\SubTool (WebView2 profile, log file).
-func appDataDir() string {
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
-		base = os.TempDir()
+// appDataBase is %LOCALAPPDATA%, the folder that holds the app's data folder.
+func appDataBase() string {
+	if base := os.Getenv("LOCALAPPDATA"); base != "" {
+		return base
 	}
-	return filepath.Join(base, "SubTool")
+	return os.TempDir()
 }
 
 var (
@@ -89,7 +88,7 @@ func styleTitleBar(hwnd uintptr) {
 		set(useImmersiveDarkModeOld, 1)
 	}
 	bgr := func(rgb uint32) uint32 { return rgb>>16&0xFF | rgb&0xFF00 | (rgb&0xFF)<<16 } // COLORREF is 0x00BBGGRR
-	set(captionColor, bgr(0x1B1E20)) // = --panel, the toolbar colour
+	set(captionColor, bgr(0x1B1E20))                                                     // = --panel, the toolbar colour
 	set(textColor, bgr(0xE8EAEB))
 	set(borderColor, bgr(0x26292C))
 }
@@ -120,9 +119,9 @@ func windowSize() (uint, uint) {
 	return uint(w), uint(h)
 }
 
-// attachParentConsole reconnects stdout/stderr to the terminal SubTool was started from.
+// attachParentConsole reconnects stdout/stderr to the terminal SubLETool was started from.
 // Release builds use the GUI subsystem (no console window on double-click),
-// so without this `subtool -version` in a terminal would print nothing.
+// so without this `subletool -version` in a terminal would print nothing.
 // Returns false when there is no parent console (started from Explorer).
 func attachParentConsole() bool {
 	if _, err := os.Stdout.Stat(); err == nil {

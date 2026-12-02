@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kirakashin/subtool/internal/events"
-	"github.com/kirakashin/subtool/internal/subs"
+	"github.com/kirakashin/subletool/internal/events"
+	"github.com/kirakashin/subletool/internal/subs"
 )
 
 func init() {

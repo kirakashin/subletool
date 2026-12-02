@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kirakashin/subtool/internal/events"
+	"github.com/kirakashin/subletool/internal/events"
 	"path/filepath"
 	"testing"
 )

@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kirakashin/subtool/internal/events"
-	"github.com/kirakashin/subtool/internal/subs"
+	"github.com/kirakashin/subletool/internal/events"
+	"github.com/kirakashin/subletool/internal/subs"
 )
 
 // Options configures a translation job. Use NewOptions to apply defaults.

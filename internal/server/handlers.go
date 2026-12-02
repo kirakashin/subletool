@@ -11,12 +11,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/kirakashin/subtool/internal/apikey"
-	"github.com/kirakashin/subtool/internal/events"
-	"github.com/kirakashin/subtool/internal/media"
-	"github.com/kirakashin/subtool/internal/platform"
-	"github.com/kirakashin/subtool/internal/subs"
-	"github.com/kirakashin/subtool/internal/translate"
+	"github.com/kirakashin/subletool/internal/apikey"
+	"github.com/kirakashin/subletool/internal/events"
+	"github.com/kirakashin/subletool/internal/media"
+	"github.com/kirakashin/subletool/internal/platform"
+	"github.com/kirakashin/subletool/internal/subs"
+	"github.com/kirakashin/subletool/internal/translate"
 )
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
@@ -54,7 +54,7 @@ func (s *Server) checkPath(p string) (string, error) {
 	ok := p != "" && s.paths[clean]
 	s.pathsMu.Unlock()
 	if !ok {
-		return "", fmt.Errorf("файл не был выбран в SubTool: %s", p)
+		return "", fmt.Errorf("файл не был выбран в SubLETool: %s", p)
 	}
 	return clean, nil
 }

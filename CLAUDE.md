@@ -4,14 +4,14 @@ Guidance for Claude Code when working in this repository.
 
 ## What this is
 
-SubTool — a single Go binary with an embedded web UI that extracts subtitles from video files (ffprobe/ffmpeg)
+SubLETool (**Sub**title **L**anguage **E**xchange **Tool**; formerly SubTool — the local folder is still `subtool`) — a single Go binary with an embedded web UI that extracts subtitles from video files (ffprobe/ffmpeg)
 and translates them via the OpenAI API. Runs on Windows, macOS, Linux. Plan: `ROADMAP.md`.
 History: `CHANGELOG.md` — add an entry under `[Unreleased]` for every user-visible change.
 
 ## Layout
 
 ```
-cmd/subtool/          entry point: flags, server, UI mode; //go:generate for the Windows icon
+cmd/subletool/          entry point: flags, server, UI mode; //go:generate for the Windows icon
   window_windows.go   native window via jchv/go-webview2 (pure Go, no CGO), console attach, message box
   window_other.go     stubs: no window on macOS/Linux yet → browser mode
 internal/subs/        SRT/VTT/ASS parsing, validation, output file naming (pure, well tested)
@@ -32,23 +32,23 @@ archive/              legacy PS scripts + old CLI — local only, git-ignored, h
 ## Build & test
 
 ```powershell
-.\build.ps1             # go generate + build with -H=windowsgui → subtool.exe (app window, no console)
+.\build.ps1             # go generate + build with -H=windowsgui → subletool.exe (app window, no console)
 .\build.ps1 -Console    # same with a console window, logs visible
 go test ./...
 go vet ./...
 ```
 
-`go generate ./...` writes `cmd/subtool/rsrc_windows_{amd64,arm64}.syso` from `assets/icon.png` (git-ignored; icon group ID 1,
+`go generate ./...` writes `cmd/subletool/rsrc_windows_{amd64,arm64}.syso` from `assets/icon.png` (git-ignored; icon group ID 1,
 which `WindowOptions.IconId` relies on).
 
-## UI modes (cmd/subtool)
+## UI modes (cmd/subletool)
 
 - Windows default: server in a goroutine + WebView2 window on the main goroutine (OS thread locked in `init`).
-  Closing the window → `Server.Shutdown` cancels the job (kills ffmpeg) → exit. WebView2 profile: `%LOCALAPPDATA%\SubTool\WebView2`.
+  Closing the window → `Server.Shutdown` cancels the job (kills ffmpeg) → exit. WebView2 profile: `%LOCALAPPDATA%\SubLETool\WebView2`.
   No WebView2 runtime → message box, fall back to the browser.
 - `-browser` (default on macOS/Linux) / `-no-browser`: old behaviour, URL printed, Ctrl+C to stop.
 - Release Windows builds use the GUI subsystem: `attachParentConsole` reconnects stdout to the launching terminal;
-  with no console (Explorer), logs go to `%LOCALAPPDATA%\SubTool\subtool.log` and fatal errors to a message box.
+  with no console (Explorer), logs go to `%LOCALAPPDATA%\SubLETool\subletool.log` and fatal errors to a message box.
 - File dialogs are attached to the window (`platform.SetDialogOwner`) so they open modal on top of it.
 
 - Everything must build with `CGO_ENABLED=0` for windows/linux/darwin × amd64/arm64 (CI checks via GoReleaser snapshot).
@@ -69,7 +69,11 @@ which `WindowOptions.IconId` relies on).
 - File paths: the API accepts only paths returned by `/api/browse` (`checkPath`). `/api/batch` also rejects
   mixed queues (`checkSingleKind`) and output collisions (`checkOutputs`), and clamps numeric options.
 - A `translate.ErrFatal` error (bad key, quota, unknown model) cancels the whole batch via context cause.
-- Endpoints: browse, status, probe, check-resume, output-name, batch (SSE), cancel, key.
+- Endpoints: browse, status, probe, check-resume, output-name, batch (SSE), cancel, key, settings.
+- UI options are stored server-side in `<appdata>/SubLETool/settings.json` (`/api/settings`), never in
+  localStorage: the port is random, so every run is a new origin with empty storage.
+- App data dir: `%LOCALAPPDATA%\SubLETool` (Windows) / `os.UserConfigDir()/SubLETool`; `migrateAppData` moves the
+  pre-rename `SubTool` folder on first start.
 - Event envelope: `{"type": "log|progress|done|error|file_status|file_progress", "message", "level", "pct", "file_index", "file_status"}`.
   `file_index` is 1-based so `omitempty` doesn't drop index 0. `Sink.ForFile` rewrites per-file progress/done.
 

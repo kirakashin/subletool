@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Kind is what SubTool does with a file: extract+translate a video, or translate a subtitle file.
+// Kind is what SubLETool does with a file: extract+translate a video, or translate a subtitle file.
 type Kind string
 
 const (

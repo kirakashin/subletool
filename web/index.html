@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SubTool</title>
+<title>SubLETool</title>
 <style>
 *,*::before,*::after{box-sizing:border-box}
 :root{
@@ -265,15 +265,22 @@ function prettyName(name) {
 // ── Options (persisted) ───────────────────────────────────────────────────────
 const DEFAULTS = { lang: 'Русский', model: 'gpt-5.6-luna', parallel: 16, batch: 80, fpar: 3, rpm: 0, temp: '' };
 const OPT_FIELDS = { lang: 'opt-lang', model: 'opt-model', parallel: 'opt-parallel', batch: 'opt-batch', fpar: 'opt-fpar', rpm: 'opt-rpm', temp: 'opt-temp' };
-function loadOptions() {
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem('subtool.options') || '{}') || {}; } catch (_) {}
-  for (const [k, id] of Object.entries(OPT_FIELDS)) $(id).value = saved[k] ?? DEFAULTS[k];
+// Stored by the server in settings.json (the random port makes localStorage forget them every run).
+async function loadOptions() {
+  for (const [k, id] of Object.entries(OPT_FIELDS)) $(id).value = DEFAULTS[k];
+  try {
+    const saved = (await api('/api/settings')).options || {};
+    for (const [k, id] of Object.entries(OPT_FIELDS)) if (saved[k] != null) $(id).value = saved[k];
+  } catch (_) {}
 }
+let saveTimer;
 function saveOptions() {
-  const o = {};
-  for (const [k, id] of Object.entries(OPT_FIELDS)) o[k] = $(id).value;
-  try { localStorage.setItem('subtool.options', JSON.stringify(o)); } catch (_) {}
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const options = {};
+    for (const [k, id] of Object.entries(OPT_FIELDS)) options[k] = $(id).value;
+    api('/api/settings', { options }).catch(() => {});
+  }, 400);
 }
 function num(id, def, lo, hi) {
   const v = Number($(id).value);
@@ -792,11 +799,11 @@ async function attachToRunningJob() {
     waitForServer(myId);
   } catch (_) {}
 }
-// Heartbeat: tells a window-less SubTool that the page is still open.
+// Heartbeat: tells a window-less SubLETool that the page is still open.
 setInterval(() => { fetch('/api/status').catch(() => {}); }, 30000);
 
-loadOptions();
 render();
+loadOptions().then(renderInspector);
 loadKey().then(src => { if (src === 'none') openSettings(); });
 attachToRunningJob();
 </script>

@@ -38,7 +38,7 @@ jobs:
           args: release --snapshot --clean
       - uses: actions/upload-artifact@v4
         with:
-          name: subtool-snapshot
+          name: subletool-snapshot
           path: |
             dist/*.zip
             dist/*.tar.gz

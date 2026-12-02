@@ -1,6 +1,9 @@
 package server
 
 import (
+	"io"
+	"net/http"
+	"net/http/cookiejar"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -69,6 +72,50 @@ func TestCheckPath(t *testing.T) {
 		if _, err := s.checkPath(bad); err == nil {
 			t.Errorf("checkPath(%q) accepted a file that was never picked", bad)
 		}
+	}
+}
+
+func TestSettingsRoundTrip(t *testing.T) {
+	s := startTestServer(t)
+	s.SetConfigDir(t.TempDir())
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	resp, err := c.Get(s.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	get := func() string {
+		resp, err := c.Get(base(s) + "/api/settings")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	if got := get(); got != "{}" {
+		t.Errorf("empty settings = %q, want {}", got)
+	}
+	post := func(body string) int {
+		req, _ := http.NewRequest(http.MethodPost, base(s)+"/api/settings", strings.NewReader(body))
+		req.Header.Set("Origin", base(s))
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post(`{"options":{"lang":"Немецкий"}}`); code != http.StatusOK {
+		t.Fatalf("save: HTTP %d", code)
+	}
+	if got := get(); !strings.Contains(got, "Немецкий") {
+		t.Errorf("settings after save = %q", got)
+	}
+	if code := post(`[1,2]`); code != http.StatusBadRequest {
+		t.Errorf("non-object accepted: HTTP %d", code)
 	}
 }
 

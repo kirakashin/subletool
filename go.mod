@@ -1,4 +1,4 @@
-module github.com/kirakashin/subtool
+module github.com/kirakashin/subletool
 
 go 1.25.0
 
