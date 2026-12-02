@@ -25,7 +25,7 @@ web/index.html        the whole UI (Russian, vanilla JS, no build step), embedde
                       Layout: toolbar / queue table / inspector / log drawer. State in `S`; one render().
                       Job state machine: streamJob → finishJob (always) or waitForServer (stream lost);
                       events from a stale stream are ignored by S.jobId. Options persisted in localStorage.
-assets/               icon.png (source), icon.ico
+assets/               icon.svg (source: faceted walrus), icon.png (1024 px render of it, used for the exe icon)
 archive/              legacy PS scripts + old CLI — local only, git-ignored, has its own go.mod
 ```
 
