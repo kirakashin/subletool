@@ -136,7 +136,7 @@ func (s *Server) handleCheckResume(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-	done, total := translate.ResumeState(src)
+	done, total := translate.ResumeState(src, req.Lang)
 	writeJSON(w, map[string]any{"has_progress": done > 0, "done": done, "total": total})
 }
 
@@ -316,13 +316,18 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 	req.BatchSize = clamp(req.BatchSize, 1, 500)
 	req.FileParallel = clamp(req.FileParallel, 1, 10)
 	req.RPM = clamp(req.RPM, 0, 100000)
-	temperature := 0.0 // 0 = translate's default
+	var temperature *float64 // nil = translate's default
 	if req.Temperature != nil {
-		temperature = min(max(*req.Temperature, 0), 2)
+		t := min(max(*req.Temperature, 0), 2)
+		temperature = &t
 	}
 	log.Printf("[batch] %d items file_parallel=%d rpm=%d", len(req.Items), req.FileParallel, req.RPM)
 
-	s.runSSEJob(w, "batch", func(ctx context.Context, send events.Sink) error {
+	s.runSSEJob(w, "batch", func(jobCtx context.Context, send events.Sink) error {
+		// A fatal API error (bad key, exhausted quota, unknown model) fails every file the same
+		// way, so it stops the whole queue instead of burning requests on the rest.
+		ctx, stopAll := context.WithCancelCause(jobCtx)
+		defer stopAll(nil)
 		key := apikey.Load()
 		if key == "" {
 			return errors.New("нет ключа OpenAI — добавьте его в настройках")
@@ -371,6 +376,9 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 
 				if _, err := translate.File(ctx, fileLog, rl, srtPath, opts); err != nil {
 					fail("Перевод", err)
+					if errors.Is(err, translate.ErrFatal) {
+						stopAll(err)
+					}
 					return
 				}
 
@@ -384,6 +392,9 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 		}
 		wg.Wait()
 
+		if cause := context.Cause(ctx); cause != nil && jobCtx.Err() == nil {
+			return fmt.Errorf("очередь остановлена: %w", cause) // fatal API error
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

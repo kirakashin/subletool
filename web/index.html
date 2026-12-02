@@ -7,15 +7,18 @@
 <style>
 *,*::before,*::after{box-sizing:border-box}
 :root{
+  color-scheme:dark;
   --bg:#16181A;--panel:#1B1E20;--panel2:#202326;--line:#26292C;--line2:#33373B;
   --text:#E8EAEB;--text2:#C9CDD0;--muted:#8E959A;
   --accent:#85CED1;--accent-ink:#0B2A2C;--accent-soft:#1F3233;--accent-text:#B5E3E5;
   --ok:#7BD88F;--warn:#E0B04A;--err:#F07A75;--err-soft:#2E1A1A;
   --r:6px;--mono:"Cascadia Mono","Cascadia Code",Consolas,monospace;
 }
+[hidden]{display:none!important}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--text);font:13px/18px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
-  display:grid;grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
+  display:flex;flex-direction:column;overflow:hidden}
+.main{flex:1;min-height:0}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 button:disabled{opacity:.4;cursor:not-allowed}
@@ -47,20 +50,20 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .main{display:flex;min-height:0}
 .queue-pane{flex:1;min-width:0;display:flex;flex-direction:column}
 .table-wrap{flex:1;min-height:0;overflow:auto}
-table{width:100%;border-collapse:collapse}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th.c-track,td.c-track{width:150px}th.c-status,td.c-status{width:200px}th.c-x,td.c-x{width:44px}
 th{position:sticky;top:0;background:var(--bg);color:var(--muted);font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.06em;text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
 th:first-child,td:first-child{padding-left:14px}
 td{padding:8px;border-bottom:1px solid #222528;vertical-align:middle}
 tbody tr{cursor:pointer}
 tbody tr:hover{background:#1C1F22}
 tbody tr.sel{background:#1F2B2D}
-.c-name{max-width:0;width:100%}
+.c-name{overflow:hidden}
 .name{display:flex;align-items:center;gap:8px;min-width:0}
 .name .ep{font-size:11px;font-weight:700;color:var(--accent);flex-shrink:0}
 .name .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
-.c-track{width:170px;color:var(--text2);white-space:nowrap}
-.c-status{width:190px}
-.c-x{width:40px;text-align:right;padding-right:10px}
+.c-track{color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-x{text-align:right;padding-right:10px}
 .status{display:flex;align-items:center;gap:8px}
 .bar{flex:1;height:4px;border-radius:2px;background:#2C3034;overflow:hidden}
 .bar>i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
@@ -163,7 +166,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     </div>
     <div class="table-wrap" id="table-wrap" hidden>
       <table>
-        <thead><tr><th scope="col">Файл</th><th scope="col">Дорожка</th><th scope="col">Статус</th><th scope="col"><span class="sr-only" hidden>Убрать</span></th></tr></thead>
+        <thead><tr><th scope="col">Файл</th><th scope="col" class="c-track">Дорожка</th><th scope="col" class="c-status">Статус</th><th scope="col" class="c-x" aria-label="Убрать"></th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
@@ -560,7 +563,6 @@ function render() {
   $('mode-chip').textContent = mode === 'video' ? 'Видео → извлечь и перевести' : 'Субтитры → перевести';
   $('empty').hidden = S.files.length > 0;
   $('table-wrap').hidden = S.files.length === 0;
-  $('empty').style.display = S.files.length ? 'none' : '';
 
   const tb = $('rows');
   tb.replaceChildren(...S.files.map(rowFor));
@@ -580,11 +582,15 @@ function rowStatus(f) {
   return { text: 'Готов', cls: '', bar: 0, barCls: '' };
 }
 
+const CODEC = { subrip: 'SRT', srt: 'SRT', ass: 'ASS', ssa: 'SSA', webvtt: 'VTT', mov_text: 'MP4 text',
+  hdmv_pgs_subtitle: 'PGS', dvd_subtitle: 'VobSub', dvb_subtitle: 'DVB', xsub: 'XSUB' };
+const codecName = c => CODEC[String(c || '').toLowerCase()] || String(c || '?').toUpperCase();
+
 function trackLabel(f) {
   if (f.kind === 'subtitle') return f.name.split('.').pop().toUpperCase();
   if (!f.stream) return f.probe === 'ok' ? '—' : '';
   const s = f.stream;
-  return [s.language || 'und', String(s.codec || '').replace('subrip', 'SRT').replace('webvtt', 'VTT').toUpperCase(), '0:' + s.index].join(' · ');
+  return [s.language || 'und', codecName(s.codec), '0:' + s.index].join(' · ');
 }
 
 function rowFor(f) {
@@ -675,7 +681,7 @@ function renderInspector() {
           return h('label', { class: 'track' + (on ? ' on' : '') + (ok ? '' : ' off') },
             h('input', { type: 'radio', name: 'trk', checked: on, disabled: !ok || S.running,
               onchange: () => chooseStream(f, s) }),
-            h('span', {}, h('strong', { text: s.language || 'und' }), ' · ' + (s.codec || '?') + (s.title ? ' · ' + s.title : '')),
+            h('span', {}, h('strong', { text: s.language || 'und' }), ' · ' + codecName(s.codec) + (s.title ? ' · ' + s.title : '')),
             h('span', { class: 'meta', text: ok ? '0:' + s.index : 'картинка — нельзя' }));
         }),
         others > 0 && h('label', { class: 'check' },

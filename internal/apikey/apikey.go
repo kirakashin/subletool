@@ -1,5 +1,5 @@
 // Package apikey loads and stores the OpenAI API key.
-// Priority: OPENAI_API_KEY env var → ~/.openai_key (UTF-8, BOM tolerated).
+// Priority: OPENAI_API_KEY env var → ~/.openai_key (UTF-8, BOM tolerated, first non-empty line).
 package apikey
 
 import (
@@ -28,7 +28,13 @@ func fromFile() string {
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(strings.TrimPrefix(string(data), "\xEF\xBB\xBF"))
+	// First non-empty line: the file may hold a trailing newline or notes after the key.
+	for _, line := range strings.Split(strings.TrimPrefix(string(data), "\xEF\xBB\xBF"), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 // Load returns the key, or "" if none is configured.

@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,19 +24,32 @@ type Options struct {
 	Lang        string
 	Parallel    int      // concurrent batches per file
 	BatchSize   int      // blocks per request
-	Temperature *float64 // nil = omit from request (gpt-5* models reject it)
+	Temperature *float64 // nil = omit from request (models that reject it)
 	RPM         int      // requests per minute across the whole job; 0 = unlimited
 }
 
 const (
-	DefaultModel     = "gpt-5.6-luna"
-	DefaultLang      = "Russian"
-	DefaultParallel  = 16
-	DefaultBatchSize = 80
+	DefaultModel       = "gpt-5.6-luna"
+	DefaultLang        = "Russian"
+	DefaultParallel    = 16
+	DefaultBatchSize   = 80
+	DefaultTemperature = 0.2
 )
 
-// NewOptions fills in defaults. temperature == 0 means 0.2; it is dropped for gpt-5* models.
-func NewOptions(apiKey, model, lang string, parallel, batchSize int, temperature float64, rpm int) Options {
+// rejectsTemperature: reasoning models answer 400 when temperature is present.
+func rejectsTemperature(model string) bool {
+	m := strings.ToLower(model)
+	for _, p := range []string{"gpt-5", "o1", "o3", "o4"} {
+		if strings.HasPrefix(m, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// NewOptions fills in defaults. A nil temperature means 0.2 (an explicit 0 is kept);
+// it is dropped entirely for gpt-5*, o1*, o3* and o4* models.
+func NewOptions(apiKey, model, lang string, parallel, batchSize int, temperature *float64, rpm int) Options {
 	if model == "" {
 		model = DefaultModel
 	}
@@ -48,213 +63,318 @@ func NewOptions(apiKey, model, lang string, parallel, batchSize int, temperature
 		batchSize = DefaultBatchSize
 	}
 	var temp *float64
-	if !strings.HasPrefix(strings.ToLower(model), "gpt-5") {
-		t := temperature
-		if t == 0 {
-			t = 0.2
+	if !rejectsTemperature(model) {
+		t := DefaultTemperature
+		if temperature != nil {
+			t = *temperature
 		}
 		temp = &t
 	}
 	return Options{APIKey: apiKey, Model: model, Lang: lang, Parallel: parallel, BatchSize: batchSize, Temperature: temp, RPM: rpm}
 }
 
-// attemptsPerChunk is how many times a chunk is retried before it is split in half.
-const attemptsPerChunk = 2
+// Tunables; variables so tests can shorten the waits.
+var (
+	attemptsPerChunk = 3                // tries per chunk before it is split in half
+	backoffBase      = time.Second      // first retry delay; doubles each failure
+	backoffMax       = 30 * time.Second // upper bound of one retry delay
+	maxRateWaits     = 6                // consecutive 429 waits per chunk before it counts as a failure
+	defaultRateWait  = 20 * time.Second // used when a 429 carries no Retry-After
+	maxRateWait      = 2 * time.Minute  // upper bound of one 429 wait
+)
 
-// translateChunk translates blocks, retrying and recursively halving the chunk on failure.
-// Rate-limit responses wait and retry without counting as a failure.
-func translateChunk(ctx context.Context, log events.Sink, rl *RateLimiter, opts Options, blocks []subs.Block, label string) (string, error) {
-	chunkText := subs.JoinSRT(blocks)
-	var lastErr error
+// item is one source block waiting for translation; i is its index in the source.
+type item struct {
+	i int
+	b subs.Block
+}
 
-	for failures := 0; failures < attemptsPerChunk; {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
+// engine translates chunks and hands every successful piece to store.
+type engine struct {
+	log   events.Sink
+	rl    *RateLimiter
+	opts  Options
+	store func(items []item, out []subs.Block)
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// backoff returns an exponentially growing delay with jitter for the n-th failure (1-based).
+func backoff(n int) time.Duration {
+	d := backoffBase << min(n-1, 10)
+	if d > backoffMax || d <= 0 {
+		d = backoffMax
+	}
+	return d/2 + rand.N(d/2+1)
+}
+
+// attempt makes one request and returns the parsed, validated translation of blocks.
+func (e *engine) attempt(ctx context.Context, blocks []subs.Block) ([]subs.Block, error) {
+	raw, err := callOpenAI(ctx, e.rl, e.opts, subs.JoinSRT(blocks))
+	if err != nil {
+		return nil, err
+	}
+	out, err := subs.ParseSRT(raw)
+	if err == nil {
+		err = subs.Validate(blocks, out)
+	}
+	for i := 0; err == nil && i < len(out); i++ {
+		if strings.TrimSpace(out[i].Text) == "" {
+			err = fmt.Errorf("block %s came back empty", out[i].Number)
 		}
-		raw, err := callOpenAI(ctx, rl, opts, chunkText)
-		if err != nil {
-			var rle *rateLimitErr
-			if errors.As(err, &rle) {
-				log.Warn(fmt.Sprintf("%s rate limited — waiting %v…", label, rle.wait))
-				select {
-				case <-time.After(rle.wait):
-				case <-ctx.Done():
-					return "", ctx.Err()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%v: %w", err, errBadOutput)
+	}
+	return out, nil
+}
+
+// translateChunk translates items, retrying; if the model keeps returning unusable output
+// the chunk is split in half recursively. Every piece that succeeds is stored at once,
+// so a failing half does not lose the other. Fatal API errors and cancellation return at once.
+func (e *engine) translateChunk(ctx context.Context, items []item, label string) error {
+	blocks := make([]subs.Block, len(items))
+	for k, it := range items {
+		blocks[k] = it.b
+	}
+	var lastErr error
+	rateWaits := 0
+	for failures := 0; failures < attemptsPerChunk; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		out, err := e.attempt(ctx, blocks)
+		if err == nil {
+			e.store(items, out)
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, ErrFatal) {
+			return err
+		}
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.RateLimited() {
+			if rateWaits++; rateWaits <= maxRateWaits {
+				wait := min(cmpOr(apiErr.RetryAfter, defaultRateWait), maxRateWait)
+				e.log.Warn(fmt.Sprintf("%s rate limited — waiting %v…", label, wait))
+				if err := sleep(ctx, wait); err != nil {
+					return err
 				}
 				continue
 			}
-			failures++
-			lastErr = err
-			log.Warn(fmt.Sprintf("%s attempt %d/%d API error: %v", label, failures, attemptsPerChunk, err))
-			continue
-		}
-		translated, err := subs.ParseSRT(raw)
-		if err == nil {
-			err = subs.Validate(blocks, translated)
+			rateWaits = 0 // waited long enough: count it as a failed attempt
 		} else {
-			err = fmt.Errorf("parse: %w", err)
+			rateWaits = 0
 		}
-		if err != nil {
-			failures++
-			lastErr = err
-			log.Warn(fmt.Sprintf("%s attempt %d/%d: %v", label, failures, attemptsPerChunk, err))
-			continue
+		failures++
+		lastErr = err
+		e.log.Warn(fmt.Sprintf("%s attempt %d/%d: %v", label, failures, attemptsPerChunk, err))
+		if failures < attemptsPerChunk && !errors.Is(err, errBadOutput) {
+			if err := sleep(ctx, backoff(failures)); err != nil {
+				return err
+			}
 		}
-		return raw, nil
 	}
+	// Halving helps only when the model's output was the problem, not the transport or server.
+	if len(items) > 1 && errors.Is(lastErr, errBadOutput) {
+		e.log.Warn(fmt.Sprintf("%s splitting in half after %d failures", label, attemptsPerChunk))
+		mid := len(items) / 2
+		errL := e.translateChunk(ctx, items[:mid], label+"/L")
+		if errors.Is(errL, ErrFatal) || ctx.Err() != nil {
+			return errL
+		}
+		errR := e.translateChunk(ctx, items[mid:], label+"/R")
+		return errors.Join(errL, errR)
+	}
+	return fmt.Errorf("all retries failed: %w", lastErr)
+}
 
-	if len(blocks) > 1 {
-		log.Warn(fmt.Sprintf("%s splitting in half after %d failures", label, attemptsPerChunk))
-		mid := len(blocks) / 2
-		left, err := translateChunk(ctx, log, rl, opts, blocks[:mid], label+"/L")
-		if err != nil {
-			return "", fmt.Errorf("left: %w", err)
-		}
-		right, err := translateChunk(ctx, log, rl, opts, blocks[mid:], label+"/R")
-		if err != nil {
-			return "", fmt.Errorf("right: %w", err)
-		}
-		return strings.TrimRight(left, "\r\n") + "\r\n\r\n" + strings.TrimRight(right, "\r\n") + "\r\n", nil
+func cmpOr(d, def time.Duration) time.Duration {
+	if d > 0 {
+		return d
 	}
-	return "", fmt.Errorf("all retries failed: %w", lastErr)
+	return def
+}
+
+// samePath reports whether a and b name the same file.
+func samePath(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	sa, errA := os.Stat(a)
+	sb, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(sa, sb)
 }
 
 // File translates srcFile (SRT/VTT/ASS) and writes the result next to it
-// (see subs.OutputPath). Finished batches are checkpointed so an interrupted
+// (see subs.OutputPath). Translated blocks are checkpointed so an interrupted
 // run resumes where it stopped. Returns the output path.
+// A fatal API error (see ErrFatal) stops the file at once and is returned wrapped.
 func File(ctx context.Context, log events.Sink, rl *RateLimiter, srcFile string, opts Options) (string, error) {
 	raw, err := os.ReadFile(srcFile)
 	if err != nil {
 		return "", fmt.Errorf("read file: %w", err)
 	}
-	blocks, err := subs.Parse(srcFile, raw)
+	blocks, warning, err := subs.Parse(srcFile, raw)
 	if err != nil {
 		return "", err
+	}
+	if warning != "" {
+		log.Warn(warning)
 	}
 	if len(blocks) == 0 {
 		return "", fmt.Errorf("no subtitle blocks found")
 	}
-
-	type batch struct {
-		index  int
-		blocks []subs.Block
-	}
-	var batches []batch
-	for i := 0; i < len(blocks); i += opts.BatchSize {
-		end := min(i+opts.BatchSize, len(blocks))
-		batches = append(batches, batch{index: len(batches), blocks: blocks[i:end]})
-	}
-	total := len(batches)
-
-	pf, err := loadProgress(srcFile)
-	if err != nil {
-		log.Warn(fmt.Sprintf("Progress file unreadable (%v) — starting fresh", err))
-		pf = nil
-	}
-	if pf != nil && pf.Total != total {
-		log.Warn(fmt.Sprintf("Progress has %d batches but settings yield %d — starting fresh", pf.Total, total))
-		pf = nil
-	}
-	if pf == nil {
-		pf = &progressFile{Total: total, Batches: map[string]string{}}
+	outPath := subs.OutputPath(srcFile, opts.Lang)
+	if samePath(srcFile, outPath) {
+		return "", fmt.Errorf("output file would overwrite the source (%s): the source is probably already in the target language", filepath.Base(srcFile))
 	}
 
-	doneSoFar := len(pf.Batches)
+	fp := fingerprint(blocks, opts.Lang)
+	done, warn := loadProgress(srcFile, blocks, opts.Lang)
+	if warn != "" {
+		log.Warn(warn)
+	}
+	if done == nil {
+		done = map[int]subs.Block{}
+	}
+	var pending []item
+	total := 0
+	for i, b := range blocks {
+		if needsTranslation(b) {
+			total++
+			if _, ok := done[i]; !ok {
+				pending = append(pending, item{i, b})
+			}
+		}
+	}
+	var batches [][]item
+	for i := 0; i < len(pending); i += opts.BatchSize {
+		batches = append(batches, pending[i:min(i+opts.BatchSize, len(pending))])
+	}
+
 	rpmStr := "∞"
 	if opts.RPM > 0 {
 		rpmStr = strconv.Itoa(opts.RPM) + " RPM"
 	}
-	log.Log(fmt.Sprintf("Blocks: %d  Batches: %d  Parallel: %d  Model: %s  RPM limit: %s",
-		len(blocks), total, opts.Parallel, opts.Model, rpmStr))
-	if doneSoFar > 0 {
-		log.OK(fmt.Sprintf("Resuming: %d/%d batches already done", doneSoFar, total))
+	log.Log(fmt.Sprintf("Blocks: %d  To translate: %d  Batches: %d  Parallel: %d  Model: %s  RPM limit: %s",
+		len(blocks), len(pending), len(batches), opts.Parallel, opts.Model, rpmStr))
+	if len(done) > 0 {
+		log.OK(fmt.Sprintf("Resuming: %d/%d blocks already done", len(done), total))
 	}
-	log.Progress(doneSoFar * 100 / total)
-
-	results := make([]string, total)
-	alreadyDone := make(map[int]bool, len(pf.Batches))
-	for i := range batches {
-		if t, ok := pf.Batches[batchKey(i+1)]; ok {
-			results[i] = t
-			alreadyDone[i] = true
+	pct := func() int {
+		if total == 0 {
+			return 100
 		}
+		return len(done) * 100 / total
+	}
+	log.Progress(pct())
+
+	fctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		mu       sync.Mutex // guards done and errs
+		errs     []string
+		fatalErr error
+	)
+	e := &engine{log: log, rl: rl, opts: opts}
+	e.store = func(items []item, out []subs.Block) {
+		mu.Lock()
+		defer mu.Unlock()
+		for k, it := range items {
+			done[it.i] = out[k]
+		}
+		if err := saveProgress(srcFile, fp, total, done); err != nil {
+			log.Warn(fmt.Sprintf("Warning: save progress: %v", err))
+		}
+		log.Progress(pct())
 	}
 
-	var mu sync.Mutex
-	completed := doneSoFar
-	workCh := make(chan batch)
-	errCh := make(chan error, total)
-	var wg sync.WaitGroup
-
-	for range max(opts.Parallel, 1) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for b := range workCh {
-				if ctx.Err() != nil {
-					return
-				}
-				label := fmt.Sprintf("Batch %d/%d", b.index+1, total)
-				log.Log("Started  " + label)
-
-				translated, err := translateChunk(ctx, log, rl, opts, b.blocks, label)
-				if err != nil {
-					if ctx.Err() == nil {
-						errCh <- fmt.Errorf("%s: %w", label, err)
-					}
-					continue
-				}
-
-				mu.Lock()
-				results[b.index] = translated
-				pf.Batches[batchKey(b.index+1)] = translated
-				completed++
-				pct := completed * 100 / total
-				if saveErr := saveProgress(srcFile, pf); saveErr != nil {
-					log.Warn(fmt.Sprintf("Warning: save progress: %v", saveErr))
-				}
-				mu.Unlock()
-
-				log.OK("Finished " + label)
-				log.Progress(pct)
+	// run translates one batch; a panic becomes an error instead of killing the program.
+	run := func(items []item, label string) (err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("internal error: %v", r)
 			}
 		}()
+		return e.translateChunk(fctx, items, label)
 	}
 
+	workCh := make(chan []item)
+	var wg sync.WaitGroup
+	for range max(opts.Parallel, 1) {
+		wg.Go(func() {
+			for items := range workCh {
+				if fctx.Err() != nil {
+					continue
+				}
+				label := fmt.Sprintf("Blocks %d–%d", items[0].i+1, items[len(items)-1].i+1)
+				log.Log("Started  " + label)
+				err := run(items, label)
+				switch {
+				case err == nil:
+					log.OK("Finished " + label)
+				case fctx.Err() != nil && !errors.Is(err, ErrFatal):
+					// cancelled: not a failure of this batch
+				default:
+					mu.Lock()
+					if errors.Is(err, ErrFatal) {
+						if fatalErr == nil {
+							fatalErr = fmt.Errorf("%s: %w", label, err)
+						}
+						cancel()
+					} else {
+						errs = append(errs, fmt.Sprintf("%s: %v", label, err))
+					}
+					mu.Unlock()
+				}
+			}
+		})
+	}
 feed:
-	for _, b := range batches {
-		if alreadyDone[b.index] {
-			continue
-		}
+	for _, items := range batches {
 		select {
-		case workCh <- b:
-		case <-ctx.Done():
+		case workCh <- items:
+		case <-fctx.Done():
 			break feed
 		}
 	}
 	close(workCh)
 	wg.Wait()
-	close(errCh)
 
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("cancelled")
 	}
-	var errs []string
-	for e := range errCh {
-		errs = append(errs, e.Error())
+	if fatalErr != nil {
+		return "", fatalErr
 	}
 	if len(errs) > 0 {
 		return "", fmt.Errorf("translation failed:\n%s", strings.Join(errs, "\n"))
 	}
 
-	parts := make([]string, total)
-	for i, r := range results {
-		parts[i] = strings.TrimRight(r, "\r\n")
+	out := make([]subs.Block, len(blocks))
+	for i, b := range blocks {
+		out[i] = b // blocks without text pass through unchanged
+		if t, ok := done[i]; ok {
+			out[i] = t
+		}
 	}
-	output := strings.Join(parts, "\r\n\r\n") + "\r\n"
-
-	outPath := subs.OutputPath(srcFile, opts.Lang)
-	if err := os.WriteFile(outPath, append([]byte("\xEF\xBB\xBF"), output...), 0644); err != nil {
+	if err := subs.Validate(blocks, out); err != nil {
+		return "", fmt.Errorf("internal check failed, output not written: %w", err)
+	}
+	data := append([]byte("\xEF\xBB\xBF"), subs.JoinSRT(out)...)
+	if err := writeFileAtomic(outPath, data); err != nil {
 		return "", fmt.Errorf("write output: %w", err)
 	}
 	deleteProgress(srcFile)

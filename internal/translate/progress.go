@@ -1,56 +1,139 @@
 package translate
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
+
+	"github.com/kirakashin/subtool/internal/subs"
 )
 
-// progressFile is the resume state written next to the source after each finished batch:
-// {"total": 30, "batches": {"batch-1": "...", "batch-3": "..."}}
+const progressVersion = 2
+
+// progressFile is the resume state written next to the source after each finished batch.
+// Blocks maps the 0-based index of a source block to its translation.
 type progressFile struct {
-	Total   int               `json:"total"`
-	Batches map[string]string `json:"batches"`
+	Version     int                   `json:"version"`
+	Fingerprint string                `json:"fingerprint"`
+	Total       int                   `json:"total"` // blocks that need translating
+	Blocks      map[string]subs.Block `json:"blocks"`
 }
 
 func progressPath(srcFile string) string { return srcFile + ".progress.json" }
-func batchKey(n int) string              { return "batch-" + strconv.Itoa(n) }
 
-// loadProgress returns nil, nil when there is no progress file.
-func loadProgress(srcFile string) (*progressFile, error) {
+// fingerprint identifies the source content and target language a progress file belongs to.
+func fingerprint(src []subs.Block, lang string) string {
+	if lang == "" {
+		lang = DefaultLang
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00", strings.ToLower(strings.TrimSpace(lang)))
+	for _, b := range src {
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00", b.Number, b.Time, b.Text)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// needsTranslation: blocks without text are copied to the output unchanged.
+func needsTranslation(b subs.Block) bool { return strings.TrimSpace(b.Text) != "" }
+
+// loadProgress returns the saved translations that still fit src, keyed by block index.
+// warning explains why saved work was (partly) discarded; it is empty when nothing was.
+func loadProgress(srcFile string, src []subs.Block, lang string) (map[int]subs.Block, string) {
 	data, err := os.ReadFile(progressPath(srcFile))
 	if os.IsNotExist(err) {
-		return nil, nil
+		return nil, ""
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Sprintf("Progress file unreadable (%v) — starting fresh", err)
 	}
 	var pf progressFile
 	if err := json.Unmarshal(data, &pf); err != nil {
-		return nil, fmt.Errorf("corrupt progress file: %w", err)
+		return nil, fmt.Sprintf("Progress file corrupt (%v) — starting fresh", err)
 	}
-	if pf.Batches == nil {
-		pf.Batches = map[string]string{}
+	if pf.Version != progressVersion {
+		return nil, "Progress file is from another version — starting fresh"
 	}
-	return &pf, nil
+	if pf.Fingerprint != fingerprint(src, lang) {
+		return nil, "Source file or target language changed since the saved progress — starting fresh"
+	}
+	restored := make(map[int]subs.Block, len(pf.Blocks))
+	dropped := 0
+	for k, b := range pf.Blocks {
+		i, err := strconv.Atoi(k)
+		if err != nil || i < 0 || i >= len(src) || !needsTranslation(src[i]) ||
+			b.Number != src[i].Number || b.Time != src[i].Time || strings.TrimSpace(b.Text) == "" {
+			dropped++
+			continue
+		}
+		restored[i] = b
+	}
+	if dropped > 0 {
+		return restored, fmt.Sprintf("%d saved blocks did not match the source and were dropped", dropped)
+	}
+	return restored, ""
 }
 
-func saveProgress(srcFile string, pf *progressFile) error {
-	data, err := json.MarshalIndent(pf, "", "  ")
+func saveProgress(srcFile, fp string, total int, done map[int]subs.Block) error {
+	pf := progressFile{Version: progressVersion, Fingerprint: fp, Total: total, Blocks: make(map[string]subs.Block, len(done))}
+	for i, b := range done {
+		pf.Blocks[strconv.Itoa(i)] = b
+	}
+	data, err := json.Marshal(pf)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(progressPath(srcFile), data, 0644)
+	return writeFileAtomic(progressPath(srcFile), data)
 }
 
 func deleteProgress(srcFile string) { _ = os.Remove(progressPath(srcFile)) }
 
-// ResumeState reports how many batches of srcFile are already translated (0, 0 if none).
-func ResumeState(srcFile string) (done, total int) {
-	pf, _ := loadProgress(srcFile)
-	if pf == nil {
+// writeFileAtomic writes to a temp file in the same directory and renames it over path.
+func writeFileAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Chmod(0o644)
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
+}
+
+// ResumeState reports how many of srcFile's blocks that need translating would be reused
+// by a run into lang (0, 0 if there is nothing to resume).
+func ResumeState(srcFile, lang string) (done, total int) {
+	raw, err := os.ReadFile(srcFile)
+	if err != nil {
 		return 0, 0
 	}
-	return len(pf.Batches), pf.Total
+	blocks, _, err := subs.Parse(srcFile, raw)
+	if err != nil {
+		return 0, 0
+	}
+	restored, _ := loadProgress(srcFile, blocks, lang)
+	if len(restored) == 0 {
+		return 0, 0
+	}
+	for _, b := range blocks {
+		if needsTranslation(b) {
+			total++
+		}
+	}
+	return len(restored), total
 }

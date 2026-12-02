@@ -21,7 +21,10 @@ internal/server/      HTTP server, security guard, SSE job runner, handlers
 internal/platform/    native file dialog (ncruces/zenity), open browser (open_<os>.go)
 internal/apikey/      OPENAI_API_KEY → ~/.openai_key
 internal/events/      Event/Sink: what jobs emit, what the server streams
-web/index.html        the whole UI, embedded via //go:embed
+web/index.html        the whole UI (Russian, vanilla JS, no build step), embedded via //go:embed.
+                      Layout: toolbar / queue table / inspector / log drawer. State in `S`; one render().
+                      Job state machine: streamJob → finishJob (always) or waitForServer (stream lost);
+                      events from a stale stream are ignored by S.jobId. Options persisted in localStorage.
 assets/               icon.png (source), icon.ico
 archive/              legacy PS scripts + old CLI — local only, git-ignored, has its own go.mod
 ```
@@ -61,7 +64,12 @@ which `WindowOptions.IconId` relies on).
   get 403. The UI needs no changes for this — keep it that way (no token in JS).
 - Long jobs (`/api/batch`) are POST endpoints that stream `text/event-stream`; the UI reads them with
   `fetch()` + `ReadableStream`, not `EventSource` (GET-only). `WriteTimeout` is 0 for SSE; keepalive every 20s.
-- One job at a time (`Server.startJob`), `/api/cancel` cancels it; panics in jobs become SSE error events.
+- One job at a time (`Server.startJob`), `/api/cancel` cancels it; panics in jobs and in per-file goroutines
+  (`safeGo`) become errors. SSE is written by one goroutine (`sseStream`) so a slow client never blocks the job.
+- File paths: the API accepts only paths returned by `/api/browse` (`checkPath`). `/api/batch` also rejects
+  mixed queues (`checkSingleKind`) and output collisions (`checkOutputs`), and clamps numeric options.
+- A `translate.ErrFatal` error (bad key, quota, unknown model) cancels the whole batch via context cause.
+- Endpoints: browse, status, probe, check-resume, output-name, batch (SSE), cancel, key.
 - Event envelope: `{"type": "log|progress|done|error|file_status|file_progress", "message", "level", "pct", "file_index", "file_status"}`.
   `file_index` is 1-based so `omitempty` doesn't drop index 0. `Sink.ForFile` rewrites per-file progress/done.
 
@@ -72,7 +80,9 @@ which `WindowOptions.IconId` relies on).
 - Each chunk: 2 attempts, then split in half recursively down to single blocks.
 - Validation: same block count, numbers and timestamps as the source.
 - `gpt-5*` models: `temperature` is omitted from the request.
-- Resume: each finished batch is saved to `{file}.progress.json`; reruns skip them; deleted on success.
+- Resume: `{file}.progress.json` (v2) stores translations per source block, keyed by a fingerprint of the source
+  blocks + target language; only untranslated blocks are sent on rerun; deleted on success. Writes are atomic.
+- API errors are `*translate.APIError`; 400/401/403/404 and `insufficient_quota` are fatal, 5xx retried with backoff.
 - Output: `subs.OutputPath` strips a `.eng`/`.en` source suffix and appends `LangSuffix(lang)` — known language names
   (EN/RU) → ISO 639-1, codes pass through, unknown → sanitised lowercase. VTT/ASS input → `.srt` output.
 
