@@ -40,6 +40,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .field-inline select{height:32px;padding:0 6px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;min-width:160px}
 .spacer{flex:1}
 .chip{height:24px;padding:0 9px;border-radius:4px;background:var(--accent-soft);color:var(--accent-text);font-size:12px;display:inline-flex;align-items:center}
+.estimate{font-size:12px;color:var(--text2);white-space:nowrap;cursor:help;border-bottom:1px dotted var(--muted)}
 
 /* Notice */
 #notice{display:none;align-items:flex-start;gap:10px;margin:10px 14px 0;padding:9px 12px;border-radius:var(--r);border:1px solid #5A2C2C;background:var(--err-soft);color:#FFD9D6}
@@ -142,6 +143,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   <label class="field-inline">Модель <select id="opt-model"></select></label>
   <span class="spacer"></span>
   <span class="chip" id="mode-chip" hidden></span>
+  <span class="estimate" id="estimate" hidden></span>
   <button class="btn primary" id="btn-run"></button>
 </div>
 <datalist id="langs">
@@ -307,6 +309,7 @@ $('opt-model').addEventListener('change', () => {
 });
 let saveTimer;
 function saveOptions() {
+  scheduleEstimate();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const options = {};
@@ -486,11 +489,54 @@ function onRunClick() {
   startJob(files);
 }
 
-function startJob(files) {
-  const items = files.map(f => f.kind === 'subtitle' ? { srt_file: f.path } : {
+function jobItems(files) {
+  return files.map(f => f.kind === 'subtitle' ? { srt_file: f.path } : {
     video_file: f.path, stream_index: f.stream.index, selection_n: f.stream.selection_n,
     codec: f.stream.codec || '', language: f.stream.language || '', title: f.stream.title || '',
+    cues: f.stream.cues || 0, text_bytes: f.stream.text_bytes || 0, duration: f.stream.duration || 0,
   });
+}
+
+// ── Cost / time estimate (shown next to «Запустить», recalculated as the queue or options change) ──
+let estTimer, estKey = '', estReq = 0;
+function scheduleEstimate() {
+  clearTimeout(estTimer);
+  estTimer = setTimeout(updateEstimate, 400);
+}
+async function updateEstimate() {
+  const el = $('estimate');
+  if (S.running) return; // keep the last estimate visible during the job
+  let files = runnable();
+  if (!files.length) files = S.files.filter(ready); // "translate again" case
+  if (!files.length) { el.hidden = true; estKey = ''; return; }
+  const o = jobOptions();
+  const body = { items: jobItems(files), model: o.model, lang: o.lang, parallel: o.parallel, batch_size: o.batch_size, file_parallel: o.file_parallel };
+  const key = JSON.stringify(body);
+  if (key === estKey) return;
+  estKey = key;
+  const my = ++estReq;
+  try {
+    const r = await api('/api/estimate', body);
+    if (my !== estReq) return;
+    const t = r.total;
+    if (!t.lines) { el.hidden = true; return; }
+    const cost = !t.priced ? '' : t.cost_usd < 0.01 ? '< $0.01' : '$' + t.cost_usd.toFixed(t.cost_usd < 1 ? 2 : 1);
+    const secs = Math.max(5, Math.round(t.seconds));
+    const time = secs < 60 ? '~' + secs + ' с' : '~' + Math.round(secs / 60) + ' мин';
+    const tok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(n);
+    el.textContent = '≈ ' + (cost ? cost + ' · ' : tok(t.input_tokens + t.output_tokens) + ' токенов · ') + time;
+    el.title = 'Оценка перед запуском (' + o.model + '):\n' +
+      t.lines + ' реплик, ~' + tok(t.input_tokens) + ' токенов на вход, ~' + tok(t.output_tokens) + ' на выход\n' +
+      (t.priced ? 'Цены OpenAI на ' + r.prices_date + ', без скидки за кэш — реальная цена обычно ниже.'
+                : 'Цена этой модели неизвестна — показаны токены.') +
+      (r.approx ? '\nДля части видео число реплик оценено по длительности (в файле нет статистики дорожки).' : '') +
+      (r.unknown ? '\nНе удалось оценить файлов: ' + r.unknown + '.' : '');
+    el.hidden = false;
+  } catch (_) { el.hidden = true; estKey = ''; }
+}
+
+function startJob(files) {
+  const items = jobItems(files);
   for (const f of files) { f.job = 'queued'; f.pct = 0; f.msg = ''; }
   S.jobFiles = files; S.jobPct = 0; S.lastSummary = '';
   saveOptions(); hideNotice();
@@ -607,6 +653,7 @@ function render() {
   renderButtons();
   renderSummary();
   renderInspector();
+  scheduleEstimate();
 }
 
 function rowStatus(f) {

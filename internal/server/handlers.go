@@ -218,6 +218,11 @@ type batchItem struct {
 	Codec       string `json:"codec"`
 	Language    string `json:"language"`
 	Title       string `json:"title"`
+
+	// Only used by /api/estimate (from the probe; see media.Stream).
+	Cues      int     `json:"cues,omitempty"`
+	TextBytes int     `json:"text_bytes,omitempty"`
+	Duration  float64 `json:"duration,omitempty"`
 }
 
 func (it batchItem) stream() media.Stream {

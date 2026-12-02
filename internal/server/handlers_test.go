@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -116,6 +117,27 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 	if code := post(`[1,2]`); code != http.StatusBadRequest {
 		t.Errorf("non-object accepted: HTTP %d", code)
+	}
+}
+
+func TestEstimateSizes(t *testing.T) {
+	if l, c, ok := videoSize(batchItem{Cues: 1430, TextBytes: 40796, Codec: "subrip"}); !ok || l != 1430 || c != 40796 {
+		t.Errorf("stats tags: %d %d %v", l, c, ok)
+	}
+	if _, c, _ := videoSize(batchItem{Cues: 100, TextBytes: 10000, Codec: "ass"}); c != 6000 {
+		t.Errorf("ASS markup not discounted: %d", c)
+	}
+	if l, c, ok := videoSize(batchItem{Duration: 600}); !ok || l != 120 || c != 120*charsPerCue {
+		t.Errorf("duration fallback: %d %d %v", l, c, ok)
+	}
+	if _, _, ok := videoSize(batchItem{}); ok {
+		t.Error("nothing known: must be reported as unknown")
+	}
+
+	p := filepath.Join(t.TempDir(), "a.eng.srt")
+	os.WriteFile(p, []byte("1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\n\n\n3\n00:00:05,000 --> 00:00:06,000\nПривет!\n"), 0644)
+	if l, c, ok := subtitleSize(p, "Russian"); !ok || l != 2 || c != 12 {
+		t.Errorf("subtitleSize = %d lines %d chars %v, want 2/12", l, c, ok)
 	}
 }
 

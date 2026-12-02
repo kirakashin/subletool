@@ -92,6 +92,9 @@ which `WindowOptions.IconId` relies on).
   API rejects is stepped down and remembered per model (`effortOverride`). Temperature only for gpt-4*/gpt-3.5*.
 - Each chunk: 3 attempts, then split in half recursively (only for unusable model output, not for HTTP errors).
 - `Options.Stats` collects token usage (input/cached/output/reasoning); logged at the end of a file.
+- Estimate (`translate/estimate.go`, `/api/estimate`): token model calibrated on the live benchmark; prices in
+  `translate.Prices` (official OpenAI Standard rates, `PricesDate`) — update them when OpenAI changes prices.
+  Videos: mkvmerge statistics tags (`NUMBER_OF_FRAMES/BYTES`) from the probe, else duration × 12 cues/min.
 - Live benchmark against the real API: `internal/translate/live_test.go` (build tag `live`, costs money).
 - Resume: `{file}.progress.json` (v2) stores translations per source block, keyed by a fingerprint of the source
   blocks + target language; only untranslated blocks are sent on rerun; deleted on success. Writes are atomic.

@@ -9,6 +9,27 @@ import (
 	"testing"
 )
 
+func TestParseProbe(t *testing.T) {
+	out := []byte(`{"streams":[
+	  {"index":2,"codec_name":"subrip","tags":{"language":"eng","DURATION":"01:43:10.476000000","NUMBER_OF_FRAMES":"1430","NUMBER_OF_BYTES":"40796"}},
+	  {"index":3,"codec_name":"ass","tags":{"title":"Signs","NUMBER_OF_FRAMES-eng":"12"}},
+	  {"index":4,"codec_name":"hdmv_pgs_subtitle"}],
+	  "format":{"duration":"6190.5"}}`)
+	s, err := parseProbe(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s[0].Cues != 1430 || s[0].TextBytes != 40796 || int(s[0].Duration) != 6190 || s[0].Language != "eng" || !s[0].Translatable {
+		t.Errorf("stream 0 = %+v", s[0])
+	}
+	if s[1].Cues != 12 || s[1].Language != "und" || s[1].Title != "Signs" || s[1].Duration != 6190.5 {
+		t.Errorf("stream 1 = %+v", s[1])
+	}
+	if s[2].Translatable || s[2].SelectionN != 3 {
+		t.Errorf("stream 2 = %+v", s[2])
+	}
+}
+
 func TestKindOf(t *testing.T) {
 	for p, want := range map[string]Kind{
 		"a.MKV": KindVideo, "a.mks": KindVideo, "x/y.m2ts": KindVideo,

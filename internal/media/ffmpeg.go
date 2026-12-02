@@ -27,6 +27,32 @@ type Stream struct {
 	Language     string `json:"language"`
 	Title        string `json:"title"`
 	Translatable bool   `json:"translatable"` // false for bitmap subtitles (PGS, VobSub, …)
+
+	// For the cost estimate. Cues/TextBytes come from mkvmerge's statistics tags and are 0
+	// when the file has none; Duration (seconds) is the stream's or the file's length.
+	Cues      int     `json:"cues,omitempty"`
+	TextBytes int     `json:"text_bytes,omitempty"`
+	Duration  float64 `json:"duration,omitempty"`
+}
+
+// statTag reads an mkvmerge statistics tag, which may carry a language suffix (NUMBER_OF_FRAMES-eng).
+func statTag(tags map[string]string, name string) string {
+	for k, v := range tags {
+		if strings.EqualFold(k, name) || strings.HasPrefix(strings.ToUpper(k), name+"-") {
+			return v
+		}
+	}
+	return ""
+}
+
+// parseClock turns "01:43:10.476000000" into seconds.
+func parseClock(s string) float64 {
+	var h, m int
+	var sec float64
+	if _, err := fmt.Sscanf(s, "%d:%d:%f", &h, &m, &sec); err != nil {
+		return 0
+	}
+	return float64(h*3600+m*60) + sec
 }
 
 // lookTool returns an error with install instructions when name is not in PATH.
@@ -54,7 +80,7 @@ func Probe(ctx context.Context, videoFile string) ([]Stream, error) {
 	cmd := exec.CommandContext(ctx, "ffprobe",
 		"-v", "error",
 		"-select_streams", "s",
-		"-show_entries", "stream=index,codec_name:stream_tags=language,title",
+		"-show_entries", "stream=index,codec_name:stream_tags:format=duration",
 		"-of", "json",
 		videoFile,
 	)
@@ -68,27 +94,39 @@ func Probe(ctx context.Context, videoFile string) ([]Stream, error) {
 		return nil, fmt.Errorf("ffprobe: %w", err)
 	}
 
+	return parseProbe(out)
+}
+
+func parseProbe(out []byte) ([]Stream, error) {
 	var raw struct {
 		Streams []struct {
-			Index     int    `json:"index"`
-			CodecName string `json:"codec_name"`
-			Tags      struct {
-				Language string `json:"language"`
-				Title    string `json:"title"`
-			} `json:"tags"`
+			Index     int               `json:"index"`
+			CodecName string            `json:"codec_name"`
+			Tags      map[string]string `json:"tags"`
 		} `json:"streams"`
+		Format struct {
+			Duration string `json:"duration"`
+		} `json:"format"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, fmt.Errorf("parse ffprobe: %w", err)
 	}
+	fileDur, _ := strconv.ParseFloat(raw.Format.Duration, 64)
 
 	streams := make([]Stream, len(raw.Streams))
 	for i, s := range raw.Streams {
-		lang := s.Tags.Language
+		lang := s.Tags["language"]
 		if lang == "" {
 			lang = "und"
 		}
-		streams[i] = Stream{Index: s.Index, SelectionN: i + 1, Codec: s.CodecName, Language: lang, Title: s.Tags.Title, Translatable: translatable(s.CodecName)}
+		cues, _ := strconv.Atoi(statTag(s.Tags, "NUMBER_OF_FRAMES"))
+		bytes, _ := strconv.Atoi(statTag(s.Tags, "NUMBER_OF_BYTES"))
+		dur := parseClock(statTag(s.Tags, "DURATION"))
+		if dur == 0 {
+			dur = fileDur
+		}
+		streams[i] = Stream{Index: s.Index, SelectionN: i + 1, Codec: s.CodecName, Language: lang, Title: s.Tags["title"],
+			Translatable: translatable(s.CodecName), Cues: cues, TextBytes: bytes, Duration: dur}
 	}
 	return streams, nil
 }
