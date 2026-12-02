@@ -11,7 +11,9 @@ History: `CHANGELOG.md` — add an entry under `[Unreleased]` for every user-vis
 ## Layout
 
 ```
-cmd/subtool/          entry point: flags, start server, open browser; //go:generate for the Windows icon
+cmd/subtool/          entry point: flags, server, UI mode; //go:generate for the Windows icon
+  window_windows.go   native window via jchv/go-webview2 (pure Go, no CGO), console attach, message box
+  window_other.go     stubs: no window on macOS/Linux yet → browser mode
 internal/subs/        SRT/VTT/ASS parsing, validation, output file naming (pure, well tested)
 internal/translate/   OpenAI client, rate limiter, batching/retry/split, resume (.progress.json)
 internal/media/       ffprobe/ffmpeg: list and extract subtitle streams
@@ -27,11 +29,24 @@ archive/              legacy PS scripts + old CLI — local only, git-ignored, h
 ## Build & test
 
 ```powershell
-go generate ./...                       # cmd/subtool/rsrc_windows_{amd64,arm64}.syso from assets/icon.png (git-ignored)
-go build -o subtool.exe ./cmd/subtool
+.\build.ps1             # go generate + build with -H=windowsgui → subtool.exe (app window, no console)
+.\build.ps1 -Console    # same with a console window, logs visible
 go test ./...
 go vet ./...
 ```
+
+`go generate ./...` writes `cmd/subtool/rsrc_windows_{amd64,arm64}.syso` from `assets/icon.png` (git-ignored; icon group ID 1,
+which `WindowOptions.IconId` relies on).
+
+## UI modes (cmd/subtool)
+
+- Windows default: server in a goroutine + WebView2 window on the main goroutine (OS thread locked in `init`).
+  Closing the window → `Server.Shutdown` cancels the job (kills ffmpeg) → exit. WebView2 profile: `%LOCALAPPDATA%\SubTool\WebView2`.
+  No WebView2 runtime → message box, fall back to the browser.
+- `-browser` (default on macOS/Linux) / `-no-browser`: old behaviour, URL printed, Ctrl+C to stop.
+- Release Windows builds use the GUI subsystem: `attachParentConsole` reconnects stdout to the launching terminal;
+  with no console (Explorer), logs go to `%LOCALAPPDATA%\SubTool\subtool.log` and fatal errors to a message box.
+- File dialogs are attached to the window (`platform.SetDialogOwner`) so they open modal on top of it.
 
 - Everything must build with `CGO_ENABLED=0` for windows/linux/darwin × amd64/arm64 (CI checks via GoReleaser snapshot).
 - `.syso` files must keep the `_windows_<arch>` suffix, otherwise they get linked into non-Windows builds and break them.

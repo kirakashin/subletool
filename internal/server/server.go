@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -96,6 +97,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			}
 		}
 		if r.URL.Path == "/" && s.tokenMatches(r.URL.Query().Get("token")) {
+			log.Printf("[ui] session opened (%s)", r.UserAgent())
 			http.SetCookie(w, &http.Cookie{
 				Name: cookieName, Value: s.token, Path: "/",
 				HttpOnly: true, SameSite: http.SameSiteStrictMode,

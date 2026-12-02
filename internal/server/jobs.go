@@ -45,6 +45,21 @@ func (s *Server) cancelJob() bool {
 	return true
 }
 
+// Shutdown cancels the running job (if any) and waits until it has stopped or ctx is done,
+// so child processes like ffmpeg are killed before the program exits.
+func (s *Server) Shutdown(ctx context.Context) {
+	s.cancelJob()
+	t := time.NewTicker(50 * time.Millisecond)
+	defer t.Stop()
+	for s.isJobRunning() {
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 func (s *Server) isJobRunning() bool {
 	s.jobMu.Lock()
 	defer s.jobMu.Unlock()

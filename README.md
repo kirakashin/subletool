@@ -1,7 +1,7 @@
 # SubTool
 
-Извлекает субтитры из видео и переводит их через OpenAI API. Один исполняемый файл с веб-интерфейсом:
-запускаешь — открывается браузер. Windows, macOS, Linux.
+Извлекает субтитры из видео и переводит их через OpenAI API. Один исполняемый файл.
+На Windows открывается собственным окном (WebView2), на macOS и Linux — в браузере.
 
 - Извлечение дорожек субтитров из MKV/MP4/… через `ffmpeg` (SRT, ASS/SSA, WebVTT, PGS, VobSub)
 - Перевод SRT / VTT / ASS на любой язык: батчи, параллельные запросы, повторы, проверка таймкодов
@@ -26,7 +26,8 @@
 ## Запуск
 
 ```
-subtool                 # открыть в браузере
+subtool                 # Windows: окно приложения; macOS/Linux: браузер
+subtool -browser        # открыть в браузере вместо окна
 subtool -no-browser     # только напечатать ссылку
 subtool -port 8080      # фиксированный порт вместо случайного
 subtool -version
@@ -40,11 +41,13 @@ subtool -version
 Нужен Go (версия — в `go.mod`).
 
 ```sh
-go generate ./...                    # иконка для Windows-exe (необязательно)
-go build -o subtool.exe ./cmd/subtool   # Windows
-go build -o subtool ./cmd/subtool       # macOS / Linux
+.\build.ps1                         # Windows: иконка + окно без консоли → subtool.exe
+.\build.ps1 -Console                # то же, но с консолью (видно логи)
+go build -o subtool ./cmd/subtool   # macOS / Linux
 go test ./...
 ```
+
+Без консоли логи пишутся в `%LOCALAPPDATA%\SubTool\subtool.log`.
 
 Релиз: запушить тег `vX.Y.Z` — GitHub Actions соберёт все платформы через GoReleaser
 и возьмёт описание из соответствующего раздела [CHANGELOG.md](CHANGELOG.md).

@@ -7,6 +7,11 @@ import (
 	"github.com/ncruces/zenity"
 )
 
+var dialogOwner any
+
+// SetDialogOwner makes file dialogs modal to the given native window (HWND on Windows).
+func SetDialogOwner(hwnd uintptr) { dialogOwner = hwnd }
+
 // Filter selects which files the dialog offers.
 type Filter int
 
@@ -27,6 +32,9 @@ func PickFiles(f Filter) ([]string, error) {
 			{Name: "Subtitle files", Patterns: []string{"*.srt", "*.vtt", "*.ass", "*.ssa"}, CaseFold: true},
 			{Name: "All files", Patterns: []string{"*"}},
 		}}
+	}
+	if dialogOwner != nil {
+		opts = append(opts, zenity.Attach(dialogOwner), zenity.Modal())
 	}
 	paths, err := zenity.SelectFileMultiple(opts...)
 	if errors.Is(err, zenity.ErrCanceled) {

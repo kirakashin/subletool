@@ -8,11 +8,20 @@ before:
     - go generate ./... # Windows icon resources (cmd/subtool/rsrc_windows_*.syso)
 
 builds:
-  - id: subtool
+  # Windows: GUI subsystem → app window without a console (subtool -browser still works from a terminal).
+  - id: windows
     main: ./cmd/subtool
     binary: subtool
     env: [CGO_ENABLED=0]
-    goos: [windows, darwin, linux]
+    goos: [windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -H=windowsgui -X main.version={{ .Version }}"]
+  - id: unix
+    main: ./cmd/subtool
+    binary: subtool
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags: ["-s -w -X main.version={{ .Version }}"]
