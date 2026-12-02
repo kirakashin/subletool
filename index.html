@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SubTool</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#181818;--surface:#222;--border:#383838;--text:#ddd;--muted:#666;
+  --accent:#4a9eff;--ok:#4caf50;--warn:#ffb300;--err:#ef5350;--r:6px
+}
+body{background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif;padding:20px 24px 60px;max-width:960px;margin:0 auto}
+h1{font-size:1.3rem;font-weight:700;color:var(--accent);letter-spacing:.04em;margin-bottom:20px}
+
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px;margin-bottom:10px}
+.card-title{font-size:.68rem;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin-bottom:12px}
+
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+input[type=text],input[type=number]{
+  background:var(--bg);border:1px solid var(--border);border-radius:var(--r);
+  color:var(--text);padding:7px 10px;font:inherit;outline:none;transition:border-color .15s
+}
+input[type=text]:focus,input[type=number]:focus{border-color:var(--accent)}
+input[type=text]{flex:1;min-width:0}
+input[type=number]{width:80px}
+
+button{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r);
+  color:var(--text);cursor:pointer;font:inherit;padding:7px 14px;white-space:nowrap;flex-shrink:0;
+  transition:background .12s,border-color .12s
+}
+button:hover:not(:disabled){background:#2a2a2a;border-color:#555}
+button:disabled{opacity:.3;cursor:not-allowed}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.primary:hover:not(:disabled){background:#3a8ee0;border-color:#3a8ee0}
+button.danger{border-color:var(--err);color:var(--err)}
+button.danger:hover:not(:disabled){background:#2a1010}
+
+/* Options */
+details>summary{
+  list-style:none;cursor:pointer;font-size:.68rem;text-transform:uppercase;
+  letter-spacing:.12em;color:var(--muted);display:flex;align-items:center;gap:6px;user-select:none
+}
+details>summary::before{content:"▶";font-size:9px;transition:transform .18s;display:inline-block}
+details[open]>summary::before{transform:rotate(90deg)}
+.opts-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px 16px;margin-top:14px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:.78rem;color:var(--muted)}
+
+/* Uniform stream picker */
+#uniform-picker{display:none;border:1px solid var(--warn);border-radius:var(--r);padding:10px 12px;margin-bottom:12px;background:#1e1600}
+#uniform-picker .up-title{font-size:.75rem;color:var(--warn);margin-bottom:8px;text-transform:uppercase;letter-spacing:.08em}
+.stream-radio-list{display:flex;flex-direction:column;gap:5px}
+.stream-radio{display:flex;align-items:center;gap:8px;cursor:pointer;padding:5px 8px;border-radius:4px;border:1px solid transparent;transition:border-color .12s,background .12s}
+.stream-radio:hover{background:#2a2a2a;border-color:#555}
+.stream-radio.sel{border-color:var(--accent);background:#1a2b3d}
+.stream-radio input{accent-color:var(--accent);flex-shrink:0}
+.stream-radio .sr-label{font-size:13px}
+.stream-radio code{font-size:11px;background:#2a2a2a;padding:1px 5px;border-radius:3px}
+
+/* File queue */
+#queue{border:1px solid var(--border);border-radius:var(--r);overflow:hidden;margin-bottom:12px}
+#queue:empty{display:none}
+.qf{border-bottom:1px solid var(--border);padding:10px 12px}
+.qf:last-child{border-bottom:none}
+.qf-top{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.qf-icon{font-size:16px;flex-shrink:0;width:20px;text-align:center}
+.qf-name{flex:1;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qf-name[title]{cursor:default}
+.qf-badge{font-size:11px;padding:2px 7px;border-radius:99px;flex-shrink:0;font-weight:600}
+.qf-badge.pending {background:#2a2a2a;color:var(--muted)}
+.qf-badge.probing {background:#1a2b3d;color:var(--accent)}
+.qf-badge.ready   {background:#1a2b1a;color:#7ec87e}
+.qf-badge.running {background:#1a2b3d;color:var(--accent)}
+.qf-badge.done    {background:#1a3a1a;color:var(--ok)}
+.qf-badge.failed  {background:#2a1010;color:var(--err)}
+.qf-badge.skip    {background:#2a2a2a;color:var(--muted)}
+.qf-remove{background:none;border:none;color:var(--muted);cursor:pointer;padding:2px 5px;font-size:13px;flex-shrink:0}
+.qf-remove:hover{color:var(--err)}
+.qf-bar-wrap{height:3px;background:var(--border);border-radius:2px;margin-bottom:6px;overflow:hidden}
+.qf-bar-fill{height:100%;background:var(--accent);border-radius:2px;transition:width .3s ease;width:0}
+.qf-bar-fill.done{background:var(--ok)}
+.qf-bar-fill.failed{background:var(--err)}
+
+/* Per-file stream picker (when not uniform) */
+.qf-streams{margin-top:6px;padding-top:6px;border-top:1px solid var(--border)}
+.qf-streams .stream-radio-list{flex-direction:row;flex-wrap:wrap;gap:5px}
+
+/* Overall progress */
+#progress-card{display:none;margin-bottom:10px}
+.progress-track{background:var(--border);border-radius:99px;height:6px;overflow:hidden;margin-bottom:4px}
+#progress-fill{background:var(--accent);height:100%;width:0;border-radius:99px;transition:width .35s ease}
+#progress-label{font-size:11px;color:var(--muted)}
+
+/* Log */
+#log{
+  background:#0d0d0d;border:1px solid var(--border);border-radius:var(--r);
+  font:12px/1.65 "Cascadia Code","Consolas","Courier New",monospace;
+  height:280px;overflow-y:auto;padding:10px 12px;white-space:pre-wrap;word-break:break-all
+}
+.ln{color:#666}
+.lw{color:var(--warn)}
+.le{color:var(--err)}
+.lo{color:var(--ok)}
+</style>
+</head>
+<body>
+
+<h1>SubTool</h1>
+
+<!-- API Key -->
+<div class="card" id="key-card">
+  <div class="card-title">OpenAI API Key</div>
+  <div id="key-view" class="row">
+    <span id="key-status" style="flex:1;font-size:13px;color:var(--muted)">Loading…</span>
+    <button id="key-edit-btn" onclick="startEditKey()">Change key</button>
+  </div>
+  <div id="key-edit" class="row" style="display:none;margin-top:8px">
+    <input type="text" id="key-input" placeholder="sk-…" style="font-family:monospace;flex:1" autocomplete="off" spellcheck="false">
+    <button class="primary" onclick="saveKey()">Save</button>
+    <button onclick="cancelEditKey()">Cancel</button>
+  </div>
+  <div id="key-msg" style="font-size:12px;margin-top:6px;display:none"></div>
+</div>
+
+<!-- Translation Options -->
+<div class="card">
+  <details>
+    <summary>Translation Options</summary>
+    <div class="opts-grid">
+      <div class="field"><label>Model</label><input type="text" id="opt-model" value="gpt-5.6-luna"></div>
+      <div class="field"><label>Target language</label><input type="text" id="opt-lang" value="Russian"></div>
+      <div class="field"><label>Parallel requests</label><input type="number" id="opt-parallel" value="16" min="1" max="64"></div>
+      <div class="field"><label>Batch size</label><input type="number" id="opt-batch" value="80" min="1" max="500"></div>
+      <div class="field"><label>Temperature</label><input type="number" id="opt-temp" value="0.2" min="0" max="2" step="0.05"></div>
+      <div class="field"><label>Max RPM (0 = ∞)</label><input type="number" id="opt-rpm" value="0" min="0" max="10000" title="Requests per minute cap. Set to stay under your OpenAI tier limit."></div>
+      <div class="field"><label>File parallelism</label><input type="number" id="opt-fpar" value="3" min="1" max="10" title="How many files to translate simultaneously."></div>
+    </div>
+  </details>
+</div>
+
+<!-- File Queue -->
+<div class="card">
+  <div class="card-title">File Queue</div>
+
+  <!-- Add buttons -->
+  <div class="row" style="margin-bottom:12px">
+    <button onclick="addFiles('srt')">+ SRT / VTT / ASS</button>
+    <button onclick="addFiles('video')">+ Video files</button>
+    <button class="danger" onclick="clearQueue()" id="btn-clear" disabled>Clear all</button>
+    <span id="queue-summary" style="font-size:12px;color:var(--muted);margin-left:4px"></span>
+  </div>
+
+  <!-- Global stream picker — shown when all videos share identical tracks -->
+  <div id="uniform-picker">
+    <div class="up-title" id="uniform-title">All video files share the same subtitle tracks — pick one for all:</div>
+    <div class="stream-radio-list" id="uniform-stream-list"></div>
+  </div>
+
+  <!-- Per-file list -->
+  <div id="queue"></div>
+
+  <!-- Actions -->
+  <div class="row" style="margin-top:4px">
+    <button class="primary" id="btn-run" onclick="runBatch()" disabled>Run All</button>
+    <button class="danger" id="btn-cancel" onclick="cancelJob()" style="display:none">Cancel</button>
+  </div>
+</div>
+
+<!-- Overall progress -->
+<div class="card" id="progress-card">
+  <div class="progress-track"><div id="progress-fill"></div></div>
+  <div id="progress-label">0%</div>
+</div>
+
+<!-- Log -->
+<div id="log"></div>
+
+<script>
+'use strict';
+
+// ── State ─────────────────────────────────────────────────────────────────────
+const S = {
+  files: [],        // [{id, path, name, type, status, pct, streams, selStream, probeErr}]
+  nextId: 0,
+  running: false,
+  uniform: false,   // all video files have same stream layout
+  uniformStreams: [],
+  uniformSel: null, // globally selected stream (uniform mode)
+};
+
+const $ = id => document.getElementById(id);
+
+// ── Log ───────────────────────────────────────────────────────────────────────
+function appendLog(text, cls) {
+  const el = $('log');
+  const sp = document.createElement('span');
+  sp.className = cls || 'ln';
+  sp.textContent = text + '\n';
+  el.appendChild(sp);
+  el.scrollTop = el.scrollHeight;
+}
+const log  = t => appendLog(t, 'ln');
+const warn = t => appendLog(t, 'lw');
+const ok   = t => appendLog(t, 'lo');
+const err  = t => appendLog(t, 'le');
+function clearLog() { $('log').innerHTML = ''; }
+
+// ── Progress ──────────────────────────────────────────────────────────────────
+function setPct(pct) {
+  $('progress-card').style.display = 'block';
+  $('progress-fill').style.width = pct + '%';
+  $('progress-label').textContent = pct + '%';
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function isVideoExt(p) {
+  return /\.(mkv|mp4|avi|mov|m4v|webm)$/i.test(p);
+}
+function isSrtExt(p) {
+  return /\.(srt|vtt|ass)$/i.test(p);
+}
+function basename(p) {
+  return p.replace(/\\/g, '/').split('/').pop();
+}
+
+// ── Queue management ──────────────────────────────────────────────────────────
+async function addFiles(filter) {
+  try {
+    const r = await fetch('/api/browse?filter=' + filter + '&multi=1', { method: 'POST' });
+    if (!r.ok) { err('Browse error: ' + await r.text()); return; }
+    const { paths } = await r.json();
+    if (!paths || !paths.length) return;
+
+    const existing = new Set(S.files.map(f => f.path));
+    let added = 0;
+    for (const p of paths) {
+      if (!p || existing.has(p)) continue;
+      const type = isVideoExt(p) ? 'video' : 'srt';
+      S.files.push({ id: S.nextId++, path: p, name: basename(p), type, status: 'pending', pct: 0, streams: null, selStream: null, probeErr: null });
+      added++;
+    }
+
+    renderQueue();
+    refreshBtns();
+
+    // Auto-probe newly added video files
+    const toProbe = S.files.filter(f => f.type === 'video' && f.status === 'pending');
+    toProbe.forEach(f => { f.status = 'probing'; });
+    renderQueue();
+    await Promise.all(toProbe.map(f => probeFile(f)));
+    checkUniformity();
+    renderQueue();
+    refreshBtns();
+
+    if (added) log('Added ' + added + ' file(s).');
+  } catch (e) { err('Browse: ' + e.message); }
+}
+
+async function probeFile(f) {
+  try {
+    const r = await fetch('/api/probe', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ video_file: f.path })
+    });
+    if (!r.ok) {
+      f.status = 'failed_probe';
+      f.probeErr = await r.text();
+      return;
+    }
+    const { streams } = await r.json();
+    f.streams = streams || [];
+    f.status = f.streams.length > 0 ? 'ready' : 'failed_probe';
+    if (!f.streams.length) f.probeErr = 'No subtitle streams found';
+  } catch (e) {
+    f.status = 'failed_probe';
+    f.probeErr = e.message;
+  }
+}
+
+function checkUniformity() {
+  const videos = S.files.filter(f => f.type === 'video' && f.status === 'ready');
+  if (videos.length === 0) {
+    S.uniform = false;
+    S.uniformStreams = [];
+    return;
+  }
+  const sig = s => s.codec + '|' + s.language + '|' + s.title;
+  const ref = videos[0].streams.map(sig).join(';;');
+  S.uniform = videos.every(f => f.streams.map(sig).join(';;') === ref);
+  S.uniformStreams = S.uniform ? videos[0].streams : [];
+  // Keep previously chosen stream if still valid
+  if (S.uniform && S.uniformSel) {
+    const still = S.uniformStreams.find(s => s.index === S.uniformSel.index);
+    if (!still) S.uniformSel = null;
+  }
+  if (!S.uniform) S.uniformSel = null;
+}
+
+function setUniformStream(stream) {
+  S.uniformSel = stream;
+  S.files.filter(f => f.type === 'video').forEach(f => { f.selStream = stream; });
+  renderQueue();
+  refreshBtns();
+}
+
+function setFileStream(id, stream) {
+  const f = S.files.find(x => x.id === id);
+  if (f) { f.selStream = stream; renderQueue(); refreshBtns(); }
+}
+
+function removeFile(id) {
+  S.files = S.files.filter(f => f.id !== id);
+  checkUniformity();
+  renderQueue();
+  refreshBtns();
+}
+
+function clearQueue() {
+  S.files = [];
+  S.uniform = false;
+  S.uniformStreams = [];
+  S.uniformSel = null;
+  renderQueue();
+  refreshBtns();
+}
+
+// ── Rendering ─────────────────────────────────────────────────────────────────
+function renderQueue() {
+  // Uniform picker
+  const up = $('uniform-picker');
+  if (S.uniform && S.uniformStreams.length > 0 && !S.running) {
+    up.style.display = 'block';
+    $('uniform-title').textContent =
+      'All ' + S.files.filter(f=>f.type==='video'&&f.status==='ready').length +
+      ' video files share identical subtitle tracks — pick one for all:';
+    const list = $('uniform-stream-list');
+    list.innerHTML = '';
+    S.uniformStreams.forEach(s => {
+      const row = document.createElement('div');
+      row.className = 'stream-radio' + (S.uniformSel && S.uniformSel.index === s.index ? ' sel' : '');
+      const inp = document.createElement('input');
+      inp.type = 'radio'; inp.name = 'us'; inp.checked = !!(S.uniformSel && S.uniformSel.index === s.index);
+      const lbl = document.createElement('span');
+      lbl.className = 'sr-label';
+      const title = s.title ? ' · <em>' + esc(s.title) + '</em>' : '';
+      lbl.innerHTML = '<strong>0:' + s.index + '</strong> · ' + esc(s.language||'und') + ' · <code>' + esc(s.codec||'?') + '</code>' + title;
+      row.appendChild(inp);
+      row.appendChild(lbl);
+      row.addEventListener('click', () => setUniformStream(s));
+      list.appendChild(row);
+    });
+  } else {
+    up.style.display = 'none';
+  }
+
+  // File rows
+  const qel = $('queue');
+  qel.innerHTML = '';
+  S.files.forEach(f => {
+    const div = document.createElement('div');
+    div.className = 'qf';
+    div.id = 'qf-' + f.id;
+
+    // Top row
+    const top = document.createElement('div');
+    top.className = 'qf-top';
+
+    const icon = document.createElement('span');
+    icon.className = 'qf-icon';
+    icon.textContent = f.type === 'video' ? '🎬' : '📄';
+
+    const name = document.createElement('span');
+    name.className = 'qf-name';
+    name.textContent = f.name;
+    name.title = f.path;
+
+    const badge = document.createElement('span');
+    badge.className = 'qf-badge ' + statusBadgeClass(f);
+    badge.textContent = statusLabel(f);
+
+    const rem = document.createElement('button');
+    rem.className = 'qf-remove';
+    rem.textContent = '✕';
+    rem.disabled = S.running;
+    rem.onclick = () => removeFile(f.id);
+
+    top.appendChild(icon);
+    top.appendChild(name);
+    top.appendChild(badge);
+    top.appendChild(rem);
+    div.appendChild(top);
+
+    // Progress bar
+    const barWrap = document.createElement('div');
+    barWrap.className = 'qf-bar-wrap';
+    const barFill = document.createElement('div');
+    barFill.className = 'qf-bar-fill' + (f.status === 'done' ? ' done' : f.status === 'failed' ? ' failed' : '');
+    barFill.style.width = f.pct + '%';
+    barWrap.appendChild(barFill);
+    div.appendChild(barWrap);
+
+    // Per-file stream picker (only when not uniform and video is ready and not running/done)
+    if (f.type === 'video' && f.status === 'ready' && !S.uniform && !S.running) {
+      const sp = document.createElement('div');
+      sp.className = 'qf-streams';
+      const srl = document.createElement('div');
+      srl.className = 'stream-radio-list';
+      (f.streams || []).forEach(s => {
+        const row = document.createElement('div');
+        row.className = 'stream-radio' + (f.selStream && f.selStream.index === s.index ? ' sel' : '');
+        const inp = document.createElement('input');
+        inp.type = 'radio'; inp.name = 'str-' + f.id;
+        inp.checked = !!(f.selStream && f.selStream.index === s.index);
+        const lbl = document.createElement('span');
+        lbl.className = 'sr-label';
+        const title = s.title ? ' · <em>' + esc(s.title) + '</em>' : '';
+        lbl.innerHTML = '<strong>0:' + s.index + '</strong> · ' + esc(s.language||'und') + ' · <code>' + esc(s.codec||'?') + '</code>' + title;
+        row.appendChild(inp);
+        row.appendChild(lbl);
+        const sid = f.id;
+        row.addEventListener('click', () => setFileStream(sid, s));
+        srl.appendChild(row);
+      });
+      sp.appendChild(srl);
+      div.appendChild(sp);
+    }
+
+    // Probe error
+    if (f.probeErr) {
+      const pe = document.createElement('div');
+      pe.style.cssText = 'font-size:11px;color:var(--err);margin-top:3px';
+      pe.textContent = f.probeErr;
+      div.appendChild(pe);
+    }
+
+    qel.appendChild(div);
+  });
+
+  // Summary
+  const total = S.files.length;
+  const done = S.files.filter(f => f.status === 'done').length;
+  const failed = S.files.filter(f => f.status === 'failed').length;
+  let sumText = total ? total + ' file' + (total !== 1 ? 's' : '') : '';
+  if (done) sumText += ' · ' + done + ' done';
+  if (failed) sumText += ' · ' + failed + ' failed';
+  $('queue-summary').textContent = sumText;
+}
+
+function statusBadgeClass(f) {
+  if (f.status === 'failed_probe') return 'failed';
+  return f.status;
+}
+
+function statusLabel(f) {
+  switch (f.status) {
+    case 'pending':      return 'Pending';
+    case 'probing':      return 'Probing…';
+    case 'ready':        return f.type === 'video' ? (f.selStream ? '✓ Ready' : 'Pick stream') : 'Ready';
+    case 'failed_probe': return 'Probe failed';
+    case 'running':      return f.pct > 0 ? f.pct + '%' : 'Running…';
+    case 'done':         return '✓ Done';
+    case 'failed':       return '✗ Failed';
+    default:             return f.status;
+  }
+}
+
+// ── Button state ──────────────────────────────────────────────────────────────
+function canRun() {
+  if (S.running || S.files.length === 0) return false;
+  // All files must be out of probing state
+  if (S.files.some(f => f.status === 'probing')) return false;
+  // All ready video files need a stream selected
+  const needStream = S.files.filter(f => f.type === 'video' && f.status === 'ready');
+  if (needStream.some(f => !f.selStream)) return false;
+  // Must have at least one actionable file
+  const actionable = S.files.filter(f => f.status === 'ready' || f.type === 'srt');
+  return actionable.length > 0;
+}
+
+function refreshBtns() {
+  $('btn-run').disabled    = !canRun();
+  $('btn-clear').disabled  = S.running || S.files.length === 0;
+  $('btn-cancel').style.display = S.running ? 'inline-block' : 'none';
+}
+
+function setRunning(v) {
+  S.running = v;
+  refreshBtns();
+}
+
+// ── SSE job ───────────────────────────────────────────────────────────────────
+let _disconnectPoll = null;
+
+function clearDisconnectPoll() {
+  if (_disconnectPoll) { clearInterval(_disconnectPoll); _disconnectPoll = null; }
+}
+
+async function streamJob(url, body) {
+  clearLog();
+  setPct(0);
+  setRunning(true);
+  clearDisconnectPoll();
+
+  let gotTerminal = false;
+
+  try {
+    const r = await fetch(url, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) {
+      const txt = (await r.text()).trim();
+      if (r.status === 409) {
+        err('A job is already running — cancel it first.');
+      } else {
+        err('HTTP ' + r.status);
+        if (txt) err(txt);
+      }
+      return;
+    }
+
+    const reader  = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const j = line.slice(5).trim();
+        if (!j) continue;
+        try {
+          const ev = JSON.parse(j);
+          if (ev.type === 'done' || ev.type === 'error') gotTerminal = true;
+          handleEv(ev);
+        } catch (pe) {
+          warn('[parse error] ' + pe.message);
+        }
+      }
+    }
+    if (buf.startsWith('data:')) {
+      const j = buf.slice(5).trim();
+      if (j) try { const ev = JSON.parse(j); if (ev.type==='done'||ev.type==='error') gotTerminal=true; handleEv(ev); } catch(_){}
+    }
+
+    if (!gotTerminal) {
+      warn('Stream disconnected — job still running in background.');
+      warn('Polling for completion…');
+      _disconnectPoll = setInterval(async () => {
+        try {
+          const sr = await fetch('/api/status');
+          const { running } = await sr.json();
+          if (!running) { clearDisconnectPoll(); ok('Job finished. Check output folder.'); setRunning(false); }
+        } catch(_){}
+      }, 3000);
+      return;
+    }
+  } catch (e) {
+    if (!gotTerminal) {
+      err('Connection lost: ' + e.message);
+      warn('Job may still run in background. Polling…');
+      _disconnectPoll = setInterval(async () => {
+        try {
+          const sr = await fetch('/api/status');
+          const { running } = await sr.json();
+          if (!running) { clearDisconnectPoll(); ok('Job finished. Check output folder.'); setRunning(false); }
+        } catch(_){}
+      }, 3000);
+      return;
+    }
+  } finally {
+    if (gotTerminal) { clearDisconnectPoll(); setRunning(false); renderQueue(); }
+  }
+}
+
+function handleEv(ev) {
+  // Per-file events
+  if (ev.type === 'file_status' && ev.file_index > 0) {
+    const f = S.files[ev.file_index - 1];
+    if (f) {
+      f.status = ev.file_status;
+      if (ev.file_status === 'done') f.pct = 100;
+      if (ev.file_status === 'failed') f.message = ev.message || '';
+      updateFileRow(f);
+    }
+    return;
+  }
+  if (ev.type === 'file_progress' && ev.file_index > 0) {
+    const f = S.files[ev.file_index - 1];
+    if (f) { f.pct = ev.pct || 0; updateFileRowBar(f); }
+    return;
+  }
+
+  // Global events
+  switch (ev.type) {
+    case 'log':
+      if (ev.level === 'warn')       warn(ev.message);
+      else if (ev.level === 'ok')    ok(ev.message);
+      else if (ev.level === 'error') err(ev.message);
+      else                           log(ev.message);
+      break;
+    case 'progress':
+      setPct(ev.pct != null ? ev.pct : 0);
+      break;
+    case 'done':
+      ok(ev.message || 'Done.');
+      setPct(100);
+      break;
+    case 'error':
+      err('ERROR: ' + (ev.message || '?'));
+      break;
+  }
+}
+
+// Efficient partial re-renders so we don't thrash the whole list
+function updateFileRow(f) {
+  const row = document.getElementById('qf-' + f.id);
+  if (!row) { renderQueue(); return; }
+  // Update badge
+  const badge = row.querySelector('.qf-badge');
+  if (badge) { badge.className = 'qf-badge ' + statusBadgeClass(f); badge.textContent = statusLabel(f); }
+  // Update bar class
+  const fill = row.querySelector('.qf-bar-fill');
+  if (fill) {
+    fill.className = 'qf-bar-fill' + (f.status==='done'?' done':f.status==='failed'?' failed':'');
+    fill.style.width = f.pct + '%';
+  }
+}
+
+function updateFileRowBar(f) {
+  const row = document.getElementById('qf-' + f.id);
+  if (!row) return;
+  const fill = row.querySelector('.qf-bar-fill');
+  if (fill) fill.style.width = f.pct + '%';
+  const badge = row.querySelector('.qf-badge');
+  if (badge && f.status === 'running') badge.textContent = statusLabel(f);
+}
+
+// ── Run ───────────────────────────────────────────────────────────────────────
+function opts() {
+  return {
+    model:       $('opt-model').value.trim()       || 'gpt-5.6-luna',
+    lang:        $('opt-lang').value.trim()        || 'Russian',
+    parallel:    parseInt($('opt-parallel').value) || 16,
+    batch_size:  parseInt($('opt-batch').value)    || 80,
+    temperature: parseFloat($('opt-temp').value)   || 0.2,
+    rpm:          parseInt($('opt-rpm').value)       || 0,
+    file_parallel: parseInt($('opt-fpar').value)    || 3,
+  };
+}
+
+function runBatch() {
+  const items = [];
+  for (const f of S.files) {
+    if (f.type === 'srt') {
+      items.push({ srt_file: f.path });
+    } else if (f.type === 'video' && f.selStream) {
+      const s = f.selStream;
+      items.push({
+        video_file: f.path,
+        stream_index: s.index, selection_n: s.selection_n,
+        codec: s.codec||'', language: s.language||'', title: s.title||''
+      });
+    }
+    // failed_probe files are skipped silently
+  }
+  if (!items.length) return;
+
+  // Reset status for actionable files
+  S.files.forEach((f, i) => {
+    if (f.type === 'srt' || (f.type === 'video' && f.selStream)) {
+      f.status = 'pending';
+      f.pct = 0;
+    }
+  });
+  renderQueue();
+
+  streamJob('/api/batch', { items, ...opts() });
+}
+
+async function cancelJob() {
+  clearDisconnectPoll();
+  try {
+    await fetch('/api/cancel', { method: 'POST' });
+    warn('Cancel signal sent…');
+    setRunning(false);
+  } catch (e) { err('Cancel: ' + e.message); }
+}
+
+// ── API Key ───────────────────────────────────────────────────────────────────
+async function loadKey() {
+  try {
+    const r = await fetch('/api/key');
+    const d = await r.json();
+    const st = $('key-status');
+    const btn = $('key-edit-btn');
+    if (d.source === 'env') {
+      st.innerHTML = '<code style="font-size:12px;background:#2a2a2a;padding:1px 6px;border-radius:3px">' + esc(d.masked) + '</code>'
+        + ' <span style="color:var(--muted);font-size:11px">via OPENAI_API_KEY env — cannot edit here</span>';
+      btn.disabled = true;
+    } else if (d.source === 'file') {
+      st.innerHTML = '<span style="color:var(--ok)">●</span> <code style="font-size:12px;background:#2a2a2a;padding:1px 6px;border-radius:3px">' + esc(d.masked) + '</code>'
+        + ' <span style="color:var(--muted);font-size:11px">(~/.openai_key)</span>';
+      btn.disabled = false;
+      btn.textContent = 'Change key';
+    } else {
+      st.innerHTML = '<span style="color:var(--err)">● Not set</span>';
+      btn.disabled = false;
+      btn.textContent = 'Add key';
+    }
+  } catch(e) {
+    $('key-status').textContent = 'Failed to load key status';
+  }
+}
+
+function startEditKey() {
+  $('key-view').style.display = 'none';
+  $('key-edit').style.display = 'flex';
+  $('key-msg').style.display = 'none';
+  $('key-input').focus();
+}
+
+function cancelEditKey() {
+  $('key-edit').style.display = 'none';
+  $('key-view').style.display = 'flex';
+  $('key-input').value = '';
+}
+
+async function saveKey() {
+  const key = $('key-input').value.trim();
+  if (!key) { showKeyMsg('Please enter a key.', 'err'); return; }
+  try {
+    const r = await fetch('/api/key', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ key })
+    });
+    if (!r.ok) { showKeyMsg(await r.text(), 'err'); return; }
+    $('key-input').value = '';
+    cancelEditKey();
+    showKeyMsg('Key saved.', 'ok');
+    await loadKey();
+  } catch(e) { showKeyMsg(e.message, 'err'); }
+}
+
+function showKeyMsg(msg, type) {
+  const el = $('key-msg');
+  el.textContent = msg;
+  el.style.color = type === 'ok' ? 'var(--ok)' : 'var(--err)';
+  el.style.display = 'block';
+  setTimeout(() => { if (el.textContent === msg) el.style.display = 'none'; }, 4000);
+}
+
+$('key-input').addEventListener('keydown', e => { if (e.key === 'Enter') saveKey(); });
+
+loadKey();
+</script>
+</body>
+</html>
