@@ -12,21 +12,28 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kirakashin/subtool/web"
 )
 
-const cookieName = "subtool_session"
-
 // Server serves the UI and API on a loopback listener.
+//
 // Every request must come from the UI page itself: the browser is opened at
 // /?token=…, which sets a SameSite=Strict cookie; API calls without that cookie,
 // with a foreign Origin, or with an unexpected Host (DNS rebinding) are rejected.
+// File paths are accepted only if the user picked them in the file dialog.
 type Server struct {
-	ln    net.Listener
-	token string
-	hosts map[string]bool
+	ln     net.Listener
+	token  string
+	cookie string // per-port name: two instances on 127.0.0.1 must not overwrite each other's cookie
+	hosts  map[string]bool
+
+	lastSeen atomic.Int64 // unix nanos of the last API request (idle exit)
+
+	pathsMu sync.Mutex
+	paths   map[string]bool // files picked in the dialog
 
 	jobMu      sync.Mutex
 	jobCancel  context.CancelFunc
@@ -45,16 +52,29 @@ func Listen(port int) (*Server, error) {
 		return nil, err
 	}
 	_, p, _ := net.SplitHostPort(ln.Addr().String())
-	return &Server{
-		ln:    ln,
-		token: hex.EncodeToString(b),
-		hosts: map[string]bool{"127.0.0.1:" + p: true, "localhost:" + p: true},
-	}, nil
+	s := &Server{
+		ln:     ln,
+		token:  hex.EncodeToString(b),
+		cookie: "subtool_" + p,
+		hosts:  map[string]bool{"127.0.0.1:" + p: true, "localhost:" + p: true},
+		paths:  map[string]bool{},
+	}
+	s.lastSeen.Store(time.Now().UnixNano())
+	return s, nil
 }
 
 // URL is the address to open in the browser; it carries the session token.
-func (s *Server) URL() string {
-	return "http://" + s.ln.Addr().String() + "/?token=" + s.token
+func (s *Server) URL() string { return s.Addr() + "/?token=" + s.token }
+
+// Addr is the server's base URL without the token (safe to log).
+func (s *Server) Addr() string { return "http://" + s.ln.Addr().String() }
+
+// IdleFor reports how long no API request has arrived, or 0 while a job runs.
+func (s *Server) IdleFor() time.Duration {
+	if s.isJobRunning() {
+		return 0
+	}
+	return time.Since(time.Unix(0, s.lastSeen.Load()))
 }
 
 // Serve blocks until the listener fails.
@@ -65,6 +85,7 @@ func (s *Server) Serve() error {
 	mux.HandleFunc("/api/status", s.handleStatus)
 	mux.HandleFunc("/api/probe", s.handleProbe)
 	mux.HandleFunc("/api/check-resume", s.handleCheckResume)
+	mux.HandleFunc("/api/output-name", s.handleOutputName)
 	mux.HandleFunc("/api/batch", s.handleBatch)
 	mux.HandleFunc("/api/cancel", s.handleCancel)
 	mux.HandleFunc("/api/key", s.handleKey)
@@ -99,17 +120,18 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		if r.URL.Path == "/" && s.tokenMatches(r.URL.Query().Get("token")) {
 			log.Printf("[ui] session opened (%s)", r.UserAgent())
 			http.SetCookie(w, &http.Cookie{
-				Name: cookieName, Value: s.token, Path: "/",
+				Name: s.cookie, Value: s.token, Path: "/",
 				HttpOnly: true, SameSite: http.SameSiteStrictMode,
 			})
 			http.Redirect(w, r, "/", http.StatusSeeOther) // drop the token from the address bar
 			return
 		}
-		c, err := r.Cookie(cookieName)
+		c, err := r.Cookie(s.cookie)
 		if err != nil || !s.tokenMatches(c.Value) {
-			http.Error(w, "SubTool: open the link printed in the SubTool console window.", http.StatusForbidden)
+			http.Error(w, "SubTool: сессия не найдена — закройте эту вкладку и запустите SubTool заново.", http.StatusForbidden)
 			return
 		}
+		s.lastSeen.Store(time.Now().UnixNano())
 		next.ServeHTTP(w, r)
 	})
 }
@@ -123,7 +145,11 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
 	w.Write(web.Index)
 }

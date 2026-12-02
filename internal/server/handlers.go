@@ -3,22 +3,25 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/kirakashin/subtool/internal/apikey"
 	"github.com/kirakashin/subtool/internal/events"
 	"github.com/kirakashin/subtool/internal/media"
 	"github.com/kirakashin/subtool/internal/platform"
+	"github.com/kirakashin/subtool/internal/subs"
 	"github.com/kirakashin/subtool/internal/translate"
 )
 
-func decodeJSON(r *http.Request, v any) error {
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
 	defer r.Body.Close()
-	return json.NewDecoder(r.Body).Decode(v)
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(v)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -34,21 +37,44 @@ func requirePost(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// allowPaths remembers files the user picked in the dialog.
+func (s *Server) allowPaths(paths []string) {
+	s.pathsMu.Lock()
+	defer s.pathsMu.Unlock()
+	for _, p := range paths {
+		s.paths[filepath.Clean(p)] = true
+	}
+}
+
+// checkPath accepts only files picked in the dialog, so the API can't be used to make
+// ffmpeg or the translator read or write arbitrary paths.
+func (s *Server) checkPath(p string) (string, error) {
+	clean := filepath.Clean(p)
+	s.pathsMu.Lock()
+	ok := p != "" && s.paths[clean]
+	s.pathsMu.Unlock()
+	if !ok {
+		return "", fmt.Errorf("файл не был выбран в SubTool: %s", p)
+	}
+	return clean, nil
+}
+
 // POST /api/browse → {"files": [{"path", "kind": "video|subtitle|other"}]} (empty when cancelled).
 // One dialog for both kinds; the UI decides the queue mode from the kinds.
 func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	if !requirePost(w, r) {
 		return
 	}
-	paths, err := platform.PickFiles("Add video or subtitle files",
-		platform.FileFilter{Name: "Video and subtitles", Exts: append(append([]string{}, media.VideoExts...), media.SubtitleExts...)},
-		platform.FileFilter{Name: "Video", Exts: media.VideoExts},
-		platform.FileFilter{Name: "Subtitles", Exts: media.SubtitleExts},
+	paths, err := platform.PickFiles("Добавить видео или субтитры",
+		platform.FileFilter{Name: "Видео и субтитры", Exts: append(append([]string{}, media.VideoExts...), media.SubtitleExts...)},
+		platform.FileFilter{Name: "Видео", Exts: media.VideoExts},
+		platform.FileFilter{Name: "Субтитры", Exts: media.SubtitleExts},
 	)
 	if err != nil {
 		http.Error(w, "dialog error: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.allowPaths(paths)
 	type file struct {
 		Path string     `json:"path"`
 		Kind media.Kind `json:"kind"`
@@ -73,18 +99,22 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		VideoFile string `json:"video_file"`
 	}
-	if err := decodeJSON(r, &req); err != nil || req.VideoFile == "" {
-		http.Error(w, "video_file required", http.StatusBadRequest)
+	if err := decodeJSON(w, r, &req); err != nil {
+		http.Error(w, "bad JSON", http.StatusBadRequest)
 		return
 	}
-	log.Printf("[probe] %s", req.VideoFile)
-	streams, err := media.Probe(r.Context(), req.VideoFile)
+	video, err := s.checkPath(req.VideoFile)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	log.Printf("[probe] %s", filepath.Base(video))
+	streams, err := media.Probe(r.Context(), video)
 	if err != nil {
 		log.Printf("[probe] error: %v", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	log.Printf("[probe] found %d subtitle streams", len(streams))
 	writeJSON(w, map[string]any{"streams": streams})
 }
 
@@ -95,17 +125,48 @@ func (s *Server) handleCheckResume(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		SRTFile string `json:"srt_file"`
+		Lang    string `json:"lang"`
 	}
-	if err := decodeJSON(r, &req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		http.Error(w, "bad JSON", http.StatusBadRequest)
 		return
 	}
-	done, total := translate.ResumeState(req.SRTFile)
-	if done == 0 {
-		writeJSON(w, map[string]any{"has_progress": false})
+	src, err := s.checkPath(req.SRTFile)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-	writeJSON(w, map[string]any{"has_progress": true, "done": done, "total": total})
+	done, total := translate.ResumeState(src)
+	writeJSON(w, map[string]any{"has_progress": done > 0, "done": done, "total": total})
+}
+
+// POST /api/output-name {"path", "lang", "stream"?} → {"extracted"?, "output"}: file names the job
+// would write, so the UI can show them without duplicating the naming rules.
+func (s *Server) handleOutputName(w http.ResponseWriter, r *http.Request) {
+	if !requirePost(w, r) {
+		return
+	}
+	var req struct {
+		Path   string        `json:"path"`
+		Lang   string        `json:"lang"`
+		Stream *media.Stream `json:"stream"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		http.Error(w, "bad JSON", http.StatusBadRequest)
+		return
+	}
+	src, err := s.checkPath(req.Path)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	resp := map[string]string{}
+	if req.Stream != nil {
+		src = media.OutputPath(src, *req.Stream)
+		resp["extracted"] = filepath.Base(src)
+	}
+	resp["output"] = filepath.Base(subs.OutputPath(src, req.Lang))
+	writeJSON(w, resp)
 }
 
 // GET /api/key → {"source": "env|file|none", "masked"}; POST {"key"} saves ~/.openai_key.
@@ -115,19 +176,19 @@ func (s *Server) handleKey(w http.ResponseWriter, r *http.Request) {
 		key, source := apikey.Lookup()
 		masked := ""
 		if key != "" {
-			masked = apikey.Mask(key)
+			masked = "…" + key[max(0, len(key)-4):]
 		}
 		writeJSON(w, map[string]string{"source": source, "masked": masked})
 	case http.MethodPost:
 		var req struct {
 			Key string `json:"key"`
 		}
-		if err := decodeJSON(r, &req); err != nil {
+		if err := decodeJSON(w, r, &req); err != nil {
 			http.Error(w, "bad JSON", http.StatusBadRequest)
 			return
 		}
 		if err := apikey.Save(req.Key); err != nil {
-			http.Error(w, "save key: "+err.Error(), http.StatusBadRequest)
+			http.Error(w, "не удалось сохранить ключ: "+err.Error(), http.StatusBadRequest)
 			return
 		}
 		writeJSON(w, map[string]bool{"ok": true})
@@ -142,7 +203,7 @@ func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.cancelJob() {
-		writeJSON(w, map[string]string{"status": "cancelled"})
+		writeJSON(w, map[string]string{"status": "cancelling"})
 	} else {
 		writeJSON(w, map[string]string{"status": "no job running"})
 	}
@@ -159,6 +220,10 @@ type batchItem struct {
 	Title       string `json:"title"`
 }
 
+func (it batchItem) stream() media.Stream {
+	return media.Stream{Index: it.StreamIndex, SelectionN: it.SelectionN, Codec: it.Codec, Language: it.Language, Title: it.Title}
+}
+
 // checkSingleKind enforces the queue rule: either only videos or only subtitle files.
 func checkSingleKind(items []batchItem) error {
 	videos := 0
@@ -173,7 +238,36 @@ func checkSingleKind(items []batchItem) error {
 		}
 	}
 	if videos != 0 && videos != len(items) {
-		return fmt.Errorf("mixed queue: use either only video files or only subtitle files")
+		return fmt.Errorf("в очереди и видео, и субтитры — оставьте что-то одно")
+	}
+	return nil
+}
+
+// checkOutputs rejects a queue where two items would write the same file
+// (e.g. Movie.mkv and Movie.mp4, or a.srt and a.eng.srt into a.ru.srt).
+func checkOutputs(items []batchItem, lang string) error {
+	seen := map[string]string{}
+	claim := func(out, owner string) error {
+		key := strings.ToLower(out)
+		if prev, ok := seen[key]; ok {
+			return fmt.Errorf("%s и %s запишут один и тот же файл %s — уберите один из них",
+				filepath.Base(prev), filepath.Base(owner), filepath.Base(out))
+		}
+		seen[key] = owner
+		return nil
+	}
+	for _, it := range items {
+		if it.VideoFile != "" {
+			extracted := media.OutputPath(it.VideoFile, it.stream())
+			if err := claim(extracted, it.VideoFile); err != nil {
+				return err
+			}
+			if err := claim(subs.OutputPath(extracted, lang), it.VideoFile); err != nil {
+				return err
+			}
+		} else if err := claim(subs.OutputPath(it.SRTFile, lang), it.SRTFile); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -190,29 +284,50 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 		Lang         string      `json:"lang"`
 		Parallel     int         `json:"parallel"`
 		BatchSize    int         `json:"batch_size"`
-		Temperature  float64     `json:"temperature"`
+		Temperature  *float64    `json:"temperature"`
 		RPM          int         `json:"rpm"`
 		FileParallel int         `json:"file_parallel"`
 	}
-	if err := decodeJSON(r, &req); err != nil || len(req.Items) == 0 {
+	if err := decodeJSON(w, r, &req); err != nil || len(req.Items) == 0 {
 		http.Error(w, "items required", http.StatusBadRequest)
 		return
+	}
+	for i, it := range req.Items {
+		var err error
+		if it.VideoFile != "" {
+			req.Items[i].VideoFile, err = s.checkPath(it.VideoFile)
+		} else {
+			req.Items[i].SRTFile, err = s.checkPath(it.SRTFile)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
 	}
 	if err := checkSingleKind(req.Items); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if req.FileParallel < 1 {
-		req.FileParallel = 3
+	if err := checkOutputs(req.Items, req.Lang); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	req.Parallel = clamp(req.Parallel, 1, 64)
+	req.BatchSize = clamp(req.BatchSize, 1, 500)
+	req.FileParallel = clamp(req.FileParallel, 1, 10)
+	req.RPM = clamp(req.RPM, 0, 100000)
+	temperature := 0.0 // 0 = translate's default
+	if req.Temperature != nil {
+		temperature = min(max(*req.Temperature, 0), 2)
 	}
 	log.Printf("[batch] %d items file_parallel=%d rpm=%d", len(req.Items), req.FileParallel, req.RPM)
 
 	s.runSSEJob(w, "batch", func(ctx context.Context, send events.Sink) error {
 		key := apikey.Load()
 		if key == "" {
-			return fmt.Errorf("OpenAI API key not found — set OPENAI_API_KEY or create ~/.openai_key")
+			return errors.New("нет ключа OpenAI — добавьте его в настройках")
 		}
-		opts := translate.NewOptions(key, req.Model, req.Lang, req.Parallel, req.BatchSize, req.Temperature, req.RPM)
+		opts := translate.NewOptions(key, req.Model, req.Lang, req.Parallel, req.BatchSize, temperature, req.RPM)
 		rl := translate.NewRateLimiter(opts.RPM)
 		defer rl.Stop()
 
@@ -227,20 +342,17 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			sem <- struct{}{}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				defer func() { <-sem }()
-				fail := func(stage string, err error) {
-					if ctx.Err() == nil {
-						send.FileStatus(i, "failed", err.Error())
-						send.Warn(fmt.Sprintf("%s failed [%d/%d]: %v", stage, i+1, n, err))
-					}
-					mu.Lock()
-					failed++
-					mu.Unlock()
+			fail := func(stage string, err error) {
+				if ctx.Err() == nil {
+					send.FileStatus(i, "failed", err.Error())
+					send.Warn(fmt.Sprintf("%s: ошибка [%d/%d]: %v", stage, i+1, n, err))
 				}
-
+				mu.Lock()
+				failed++
+				mu.Unlock()
+			}
+			safeGo(&wg, func(p any) { fail("Внутренняя ошибка", fmt.Errorf("%v", p)) }, func() {
+				defer func() { <-sem }()
 				send.FileStatus(i, "running", "")
 				fileLog := send.ForFile(i)
 
@@ -248,12 +360,9 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 				if item.VideoFile != "" {
 					fileLog.Log(fmt.Sprintf("── %d/%d: %s ──", i+1, n, filepath.Base(item.VideoFile)))
 					var err error
-					srtPath, err = media.Extract(ctx, fileLog, item.VideoFile, media.Stream{
-						Index: item.StreamIndex, SelectionN: item.SelectionN,
-						Codec: item.Codec, Language: item.Language, Title: item.Title,
-					})
+					srtPath, err = media.Extract(ctx, fileLog, item.VideoFile, item.stream())
 					if err != nil {
-						fail("Extract", err)
+						fail("Извлечение", err)
 						return
 					}
 				} else {
@@ -261,7 +370,7 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 				}
 
 				if _, err := translate.File(ctx, fileLog, rl, srtPath, opts); err != nil {
-					fail("Translate", err)
+					fail("Перевод", err)
 					return
 				}
 
@@ -271,19 +380,21 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 				pct := completed * 100 / n
 				mu.Unlock()
 				send.Progress(pct)
-			}()
+			})
 		}
 		wg.Wait()
 
 		if ctx.Err() != nil {
-			return fmt.Errorf("cancelled")
+			return ctx.Err()
 		}
 		send.Progress(100)
 		if failed > 0 {
-			send.Done(fmt.Sprintf("Batch done — %d/%d succeeded, %d failed", n-failed, n, failed))
+			send.Done(fmt.Sprintf("Готово: %d из %d, с ошибкой: %d", n-failed, n, failed))
 		} else {
-			send.Done(fmt.Sprintf("Batch complete — all %d file(s) done", n))
+			send.Done(fmt.Sprintf("Готово: все %d", n))
 		}
 		return nil
 	})
 }
+
+func clamp(v, lo, hi int) int { return min(max(v, lo), hi) }

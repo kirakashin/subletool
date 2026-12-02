@@ -11,7 +11,9 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/kirakashin/subtool/internal/platform"
@@ -50,19 +52,23 @@ func main() {
 		}
 	}
 
+	if *noBrowser && !hasConsole {
+		fatal("-no-browser needs a console to print the link: run SubTool from a terminal.")
+	}
+
 	srv, err := server.Listen(*port)
 	if err != nil {
 		fatal("Cannot start server: %v", err)
 	}
 	url := srv.URL()
-	log.Printf("SubTool %s at %s", version, url)
+	log.Printf("SubTool %s at %s", version, srv.Addr()) // never log the token
+	go func() {
+		if err := srv.Serve(); err != nil {
+			fatal("server: %v", err)
+		}
+	}()
 
 	if windowMode {
-		go func() {
-			if err := srv.Serve(); err != nil {
-				log.Printf("server: %v", err)
-			}
-		}()
 		err := runWindow(url)
 		if err == nil {
 			shutdown(srv) // window closed
@@ -71,25 +77,47 @@ func main() {
 		log.Printf("app window unavailable: %v — falling back to the browser", err)
 		showError("SubTool", fmt.Sprintf("%v.\n\nSubTool will open in your browser instead.\n"+
 			"To get the app window, install the WebView2 Runtime from microsoft.com.", err))
-		if err := platform.OpenBrowser(url); err != nil {
-			fatal("Cannot open browser: %v\n\nOpen this link manually:\n%s", err, url)
-		}
-		select {} // keep serving for the browser tab
 	}
 
-	fmt.Printf("SubTool %s\n", version)
-	fmt.Printf("Open: %s\n", url)
-	fmt.Println("Press Ctrl+C to exit.")
+	if hasConsole {
+		fmt.Printf("SubTool %s\n", version)
+		fmt.Printf("Open: %s\n", url)
+		fmt.Println("Press Ctrl+C to exit.")
+	}
 	if !*noBrowser {
 		go func() {
 			time.Sleep(300 * time.Millisecond)
 			if err := platform.OpenBrowser(url); err != nil {
-				log.Printf("could not open browser: %v — open the link above manually", err)
+				fatal("Cannot open browser: %v\n\nOpen this link manually:\n%s", err, url)
 			}
 		}()
 	}
-	if err := srv.Serve(); err != nil {
-		fatal("server: %v", err)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if hasConsole {
+		<-ctx.Done() // Ctrl+C
+	} else {
+		waitIdle(ctx, srv) // no console to press Ctrl+C in: exit once the tab is closed
+	}
+	shutdown(srv)
+}
+
+// waitIdle returns when ctx is done or the UI has sent no request for a while and no job runs.
+// The page sends a heartbeat every 30 s while it is open.
+func waitIdle(ctx context.Context, srv *server.Server) {
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if srv.IdleFor() > 2*time.Minute {
+				log.Printf("no UI activity for 2 minutes, exiting")
+				return
+			}
+		}
 	}
 }
 
@@ -105,10 +133,16 @@ func openLogFile() *os.File {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return nil
 	}
-	f, err := os.Create(filepath.Join(dir, "subtool.log"))
+	path := filepath.Join(dir, "subtool.log")
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	if fi, err := os.Stat(path); err == nil && fi.Size() > 1<<20 {
+		flags |= os.O_TRUNC // keep the log small
+	}
+	f, err := os.OpenFile(path, flags, 0644)
 	if err != nil {
 		return nil
 	}
+	fmt.Fprintf(f, "\n=== %s pid %d ===\n", time.Now().Format(time.RFC3339), os.Getpid())
 	return f
 }
 

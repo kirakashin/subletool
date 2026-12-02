@@ -1,817 +1,799 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SubTool</title>
 <style>
-*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+*,*::before,*::after{box-sizing:border-box}
 :root{
-  --bg:#181818;--surface:#222;--border:#383838;--text:#ddd;--muted:#666;
-  --accent:#4a9eff;--ok:#4caf50;--warn:#ffb300;--err:#ef5350;--r:6px
+  --bg:#16181A;--panel:#1B1E20;--panel2:#202326;--line:#26292C;--line2:#33373B;
+  --text:#E8EAEB;--text2:#C9CDD0;--muted:#8E959A;
+  --accent:#85CED1;--accent-ink:#0B2A2C;--accent-soft:#1F3233;--accent-text:#B5E3E5;
+  --ok:#7BD88F;--warn:#E0B04A;--err:#F07A75;--err-soft:#2E1A1A;
+  --r:6px;--mono:"Cascadia Mono","Cascadia Code",Consolas,monospace;
 }
-body{background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif;padding:20px 24px 60px;max-width:960px;margin:0 auto}
-h1{font-size:1.3rem;font-weight:700;color:var(--accent);letter-spacing:.04em;margin-bottom:20px}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:13px/18px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  display:grid;grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.4;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 
-.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px 16px;margin-bottom:10px}
-.card-title{font-size:.68rem;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin-bottom:12px}
+/* Toolbar */
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;margin-right:6px}
+.btn{height:32px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover:not(:disabled){background:#2A2E32}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--text2)}
+.btn.ghost:hover:not(:disabled){background:#23272A}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.primary:hover:not(:disabled){background:#9AD8DA}
+.btn.stop{background:var(--err-soft);border-color:#5A2C2C;color:#FFC9C6;font-weight:600}
+.sep{width:1px;height:20px;background:var(--line2);margin:0 4px}
+.field-inline{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.field-inline input{height:32px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;width:150px}
+.spacer{flex:1}
+.chip{height:24px;padding:0 9px;border-radius:4px;background:var(--accent-soft);color:var(--accent-text);font-size:12px;display:inline-flex;align-items:center}
 
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-
-input[type=text],input[type=number]{
-  background:var(--bg);border:1px solid var(--border);border-radius:var(--r);
-  color:var(--text);padding:7px 10px;font:inherit;outline:none;transition:border-color .15s
-}
-input[type=text]:focus,input[type=number]:focus{border-color:var(--accent)}
-input[type=text]{flex:1;min-width:0}
-input[type=number]{width:80px}
-
-button{
-  background:var(--surface);border:1px solid var(--border);border-radius:var(--r);
-  color:var(--text);cursor:pointer;font:inherit;padding:7px 14px;white-space:nowrap;flex-shrink:0;
-  transition:background .12s,border-color .12s
-}
-button:hover:not(:disabled){background:#2a2a2a;border-color:#555}
-button:disabled{opacity:.3;cursor:not-allowed}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-button.primary:hover:not(:disabled){background:#3a8ee0;border-color:#3a8ee0}
-button.danger{border-color:var(--err);color:var(--err)}
-button.danger:hover:not(:disabled){background:#2a1010}
-
-/* Options */
-details>summary{
-  list-style:none;cursor:pointer;font-size:.68rem;text-transform:uppercase;
-  letter-spacing:.12em;color:var(--muted);display:flex;align-items:center;gap:6px;user-select:none
-}
-details>summary::before{content:"▶";font-size:9px;transition:transform .18s;display:inline-block}
-details[open]>summary::before{transform:rotate(90deg)}
-.opts-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px 16px;margin-top:14px}
-.field{display:flex;flex-direction:column;gap:4px}
-.field label{font-size:.78rem;color:var(--muted)}
-
-/* Queue mode + notices */
-.mode-chip{font-size:11px;padding:3px 9px;border-radius:99px;background:#1a2b3d;color:var(--accent);font-weight:600}
-#notice{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--err);background:#2a1010;color:#f3b0ae;
-  border-radius:var(--r);padding:9px 12px;margin-bottom:12px;font-size:13px}
+/* Notice */
+#notice{display:none;align-items:flex-start;gap:10px;margin:10px 14px 0;padding:9px 12px;border-radius:var(--r);border:1px solid #5A2C2C;background:var(--err-soft);color:#FFD9D6}
+#notice.info{border-color:#2E4E50;background:#172628;color:var(--accent-text)}
 #notice-text{flex:1;white-space:pre-line}
-.notice-close{background:none;border:none;color:inherit;cursor:pointer;padding:0 2px;font-size:13px}
+#notice button{background:none;border:0;color:inherit;padding:0 4px}
 
-/* Uniform stream picker */
-#uniform-picker{display:none;border:1px solid var(--warn);border-radius:var(--r);padding:10px 12px;margin-bottom:12px;background:#1e1600}
-#uniform-picker .up-title{font-size:.75rem;color:var(--warn);margin-bottom:8px;text-transform:uppercase;letter-spacing:.08em}
-.stream-radio-list{display:flex;flex-direction:column;gap:5px}
-.stream-radio{display:flex;align-items:center;gap:8px;cursor:pointer;padding:5px 8px;border-radius:4px;border:1px solid transparent;transition:border-color .12s,background .12s}
-.stream-radio:hover{background:#2a2a2a;border-color:#555}
-.stream-radio.sel{border-color:var(--accent);background:#1a2b3d}
-.stream-radio input{accent-color:var(--accent);flex-shrink:0}
-.stream-radio .sr-label{font-size:13px}
-.stream-radio code{font-size:11px;background:#2a2a2a;padding:1px 5px;border-radius:3px}
+/* Layout */
+.main{display:flex;min-height:0}
+.queue-pane{flex:1;min-width:0;display:flex;flex-direction:column}
+.table-wrap{flex:1;min-height:0;overflow:auto}
+table{width:100%;border-collapse:collapse}
+th{position:sticky;top:0;background:var(--bg);color:var(--muted);font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.06em;text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{padding-left:14px}
+td{padding:8px;border-bottom:1px solid #222528;vertical-align:middle}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#1C1F22}
+tbody tr.sel{background:#1F2B2D}
+.c-name{max-width:0;width:100%}
+.name{display:flex;align-items:center;gap:8px;min-width:0}
+.name .ep{font-size:11px;font-weight:700;color:var(--accent);flex-shrink:0}
+.name .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.c-track{width:170px;color:var(--text2);white-space:nowrap}
+.c-status{width:190px}
+.c-x{width:40px;text-align:right;padding-right:10px}
+.status{display:flex;align-items:center;gap:8px}
+.bar{flex:1;height:4px;border-radius:2px;background:#2C3034;overflow:hidden}
+.bar>i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.bar.ok>i{background:var(--ok)}.bar.err>i{background:var(--err)}
+.st{width:84px;text-align:right;font-size:12px;color:var(--muted);white-space:nowrap}
+.st.run{color:var(--accent-text)}.st.ok{color:var(--ok)}.st.err{color:var(--err)}.st.need{color:var(--warn)}
+.x{width:28px;height:28px;border:0;border-radius:4px;background:transparent;color:var(--muted)}
+.x:hover:not(:disabled){background:#2A2E32;color:var(--err)}
 
-/* File queue */
-#queue{border:1px solid var(--border);border-radius:var(--r);overflow:hidden;margin-bottom:12px}
-#queue:empty{display:none}
-.qf{border-bottom:1px solid var(--border);padding:10px 12px}
-.qf:last-child{border-bottom:none}
-.qf-top{display:flex;align-items:center;gap:8px;margin-bottom:4px}
-.qf-icon{font-size:16px;flex-shrink:0;width:20px;text-align:center}
-.qf-name{flex:1;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.qf-name[title]{cursor:default}
-.qf-badge{font-size:11px;padding:2px 7px;border-radius:99px;flex-shrink:0;font-weight:600}
-.qf-badge.pending {background:#2a2a2a;color:var(--muted)}
-.qf-badge.probing {background:#1a2b3d;color:var(--accent)}
-.qf-badge.ready   {background:#1a2b1a;color:#7ec87e}
-.qf-badge.running {background:#1a2b3d;color:var(--accent)}
-.qf-badge.done    {background:#1a3a1a;color:var(--ok)}
-.qf-badge.failed  {background:#2a1010;color:var(--err)}
-.qf-badge.skip    {background:#2a2a2a;color:var(--muted)}
-.qf-remove{background:none;border:none;color:var(--muted);cursor:pointer;padding:2px 5px;font-size:13px;flex-shrink:0}
-.qf-remove:hover{color:var(--err)}
-.qf-bar-wrap{height:3px;background:var(--border);border-radius:2px;margin-bottom:6px;overflow:hidden}
-.qf-bar-fill{height:100%;background:var(--accent);border-radius:2px;transition:width .3s ease;width:0}
-.qf-bar-fill.done{background:var(--ok)}
-.qf-bar-fill.failed{background:var(--err)}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:32px;text-align:center;color:var(--muted)}
+.empty h2{margin:6px 0 0;color:var(--text);font-size:18px;font-weight:600}
+.empty p{margin:0;max-width:420px}
 
-/* Per-file stream picker (when not uniform) */
-.qf-streams{margin-top:6px;padding-top:6px;border-top:1px solid var(--border)}
-.qf-streams .stream-radio-list{flex-direction:row;flex-wrap:wrap;gap:5px}
+/* Log drawer */
+.drawer{border-top:1px solid var(--line);background:#121415}
+.drawer-head{display:flex;align-items:center;gap:10px;padding:8px 14px;color:var(--muted);font-size:12px}
+.drawer-head b{color:var(--text2);font-weight:600}
+.drawer-head .bar{max-width:220px}
+#log-last{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono)}
+#log{margin:0;padding:0 14px 12px;height:220px;overflow:auto;font:12px/19px var(--mono);color:var(--muted);white-space:pre-wrap;word-break:break-word}
+.drawer:not(.open) #log{display:none}
+.drawer.open #log-last{visibility:hidden}
+.l-ok{color:var(--ok)}.l-warn{color:var(--warn)}.l-err{color:var(--err)}
 
-/* Overall progress */
-#progress-card{display:none;margin-bottom:10px}
-.progress-track{background:var(--border);border-radius:99px;height:6px;overflow:hidden;margin-bottom:4px}
-#progress-fill{background:var(--accent);height:100%;width:0;border-radius:99px;transition:width .35s ease}
-#progress-label{font-size:11px;color:var(--muted)}
+/* Inspector */
+.inspector{width:340px;flex-shrink:0;border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.insp-body{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+.label{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px}
+.insp-title{font-size:15px;font-weight:600;line-height:20px;word-break:break-word}
+.path{color:var(--muted);font-size:12px;word-break:break-all;margin-top:4px}
+.tracks{display:flex;flex-direction:column;gap:6px;border:0;margin:0;padding:0}
+.track{display:flex;align-items:center;gap:10px;min-height:40px;padding:4px 10px;border-radius:var(--r);border:1px solid var(--line2);cursor:pointer}
+.track:hover{background:#202427}
+.track.on{border-color:var(--accent);background:var(--accent-soft)}
+.track.off{color:var(--muted);cursor:not-allowed}
+.track input{accent-color:var(--accent);margin:0}
+.track .meta{margin-left:auto;color:var(--muted);font-size:12px;text-align:right}
+.check{display:flex;align-items:center;gap:8px;color:var(--text2);margin-top:4px}
+.check input{accent-color:var(--accent);margin:0}
+.mono{font-family:var(--mono);font-size:12px;color:var(--text2);word-break:break-all}
+.hint{color:var(--muted);font-size:12px}
+.errbox{padding:8px 10px;border-radius:var(--r);background:var(--err-soft);color:#FFD9D6;white-space:pre-wrap;word-break:break-word;font-size:12px}
+.insp-empty{color:var(--muted);padding:24px 16px}
+.insp-foot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.dot{width:8px;height:8px;border-radius:4px;background:var(--muted);flex-shrink:0}
+.dot.ok{background:var(--ok)}.dot.err{background:var(--err)}
 
-/* Log */
-#log{
-  background:#0d0d0d;border:1px solid var(--border);border-radius:var(--r);
-  font:12px/1.65 "Cascadia Code","Consolas","Courier New",monospace;
-  height:280px;overflow-y:auto;padding:10px 12px;white-space:pre-wrap;word-break:break-all
-}
-.ln{color:#666}
-.lw{color:var(--warn)}
-.le{color:var(--err)}
-.lo{color:var(--ok)}
+/* Settings dialog */
+dialog{border:1px solid var(--line2);border-radius:10px;background:var(--panel);color:var(--text);padding:0;width:min(520px,calc(100vw - 32px))}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+.dlg-head{display:flex;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);font-weight:600;font-size:15px}
+.dlg-body{padding:16px 18px;display:flex;flex-direction:column;gap:18px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+.f{display:flex;flex-direction:column;gap:4px}
+.f label{color:var(--muted);font-size:12px}
+.f input{height:32px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A}
+.row{display:flex;gap:8px;align-items:center}
+.row input{flex:1;height:32px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;font-family:var(--mono)}
+.dlg-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+
+@media (max-width:820px){.inspector{display:none}}
 </style>
 </head>
 <body>
 
-<h1>SubTool</h1>
-
-<!-- API Key -->
-<div class="card" id="key-card">
-  <div class="card-title">OpenAI API Key</div>
-  <div id="key-view" class="row">
-    <span id="key-status" style="flex:1;font-size:13px;color:var(--muted)">Loading…</span>
-    <button id="key-edit-btn" onclick="startEditKey()">Change key</button>
-  </div>
-  <div id="key-edit" class="row" style="display:none;margin-top:8px">
-    <input type="text" id="key-input" placeholder="sk-…" style="font-family:monospace;flex:1" autocomplete="off" spellcheck="false">
-    <button class="primary" onclick="saveKey()">Save</button>
-    <button onclick="cancelEditKey()">Cancel</button>
-  </div>
-  <div id="key-msg" style="font-size:12px;margin-top:6px;display:none"></div>
+<div class="toolbar" role="toolbar" aria-label="Действия">
+  <span class="brand">
+    <svg width="26" height="26" viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#0E1416"/><path d="M24 18 L48 35 L30 54 Z M104 18 L80 35 L98 54 Z M22 62 L12 70 L23 72 L16 81 L32 82 Z M106 62 L116 70 L105 72 L112 81 L96 82 Z M30 40 L46 34 L82 34 L98 40 L106 62 L96 82 L80 92 L48 92 L32 82 L22 62 Z M50 90 L78 90 L70 98 L58 98 Z" fill="#85CED1"/><path d="M29 27 L42 37 L32 47 Z M99 27 L86 37 L96 47 Z M61 35 L67 35 L64 47 Z M49 37 L55 36 L53 45 Z M79 37 L73 36 L75 45 Z M40 55 L55 58 L50 64 L42 61 Z M88 55 L73 58 L78 64 L86 61 Z M57 65 L71 65 L64 73 Z" fill="#0E1416"/><path d="M52 84 L61 84 C60.5 96 58.5 108 54.5 119 C53 107 52.5 95 52 84 Z M76 84 L67 84 C67.5 96 69.5 108 73.5 119 C75 107 75.5 95 76 84 Z" fill="#F2F5F4"/></svg>
+    SubTool
+  </span>
+  <button class="btn" id="btn-add" title="Видео (извлечь и перевести) или субтитры SRT/VTT/ASS (перевести) — не вместе">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Добавить</button>
+  <button class="btn ghost" id="btn-clear">Очистить</button>
+  <span class="sep" aria-hidden="true"></span>
+  <label class="field-inline">Язык <input id="opt-lang" list="langs" autocomplete="off" spellcheck="false"></label>
+  <label class="field-inline">Модель <input id="opt-model" list="models" autocomplete="off" spellcheck="false"></label>
+  <span class="spacer"></span>
+  <span class="chip" id="mode-chip" hidden></span>
+  <button class="btn primary" id="btn-run"></button>
 </div>
+<datalist id="langs">
+  <option value="Русский"></option><option value="Английский"></option><option value="Украинский"></option>
+  <option value="Немецкий"></option><option value="Французский"></option><option value="Испанский"></option>
+  <option value="Итальянский"></option><option value="Португальский"></option><option value="Польский"></option>
+  <option value="Японский"></option><option value="Корейский"></option><option value="Китайский"></option>
+</datalist>
+<datalist id="models">
+  <option value="gpt-5.6-luna"></option><option value="gpt-5-mini"></option><option value="gpt-4.1-mini"></option><option value="gpt-4o-mini"></option>
+</datalist>
 
-<!-- Translation Options -->
-<div class="card">
-  <details>
-    <summary>Translation Options</summary>
-    <div class="opts-grid">
-      <div class="field"><label>Model</label><input type="text" id="opt-model" value="gpt-5.6-luna"></div>
-      <div class="field"><label>Target language</label><input type="text" id="opt-lang" value="Russian"></div>
-      <div class="field"><label>Parallel requests</label><input type="number" id="opt-parallel" value="16" min="1" max="64"></div>
-      <div class="field"><label>Batch size</label><input type="number" id="opt-batch" value="80" min="1" max="500"></div>
-      <div class="field"><label>Temperature</label><input type="number" id="opt-temp" value="0.2" min="0" max="2" step="0.05"></div>
-      <div class="field"><label>Max RPM (0 = ∞)</label><input type="number" id="opt-rpm" value="0" min="0" max="10000" title="Requests per minute cap. Set to stay under your OpenAI tier limit."></div>
-      <div class="field"><label>File parallelism</label><input type="number" id="opt-fpar" value="3" min="1" max="10" title="How many files to translate simultaneously."></div>
+<div id="notice" role="alert"><span id="notice-text"></span><button id="notice-x" aria-label="Скрыть">✕</button></div>
+
+<div class="main">
+  <section class="queue-pane" aria-label="Очередь">
+    <div class="empty" id="empty">
+      <svg width="88" height="88" viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#152024"/><path d="M24 18 L48 35 L30 54 Z M104 18 L80 35 L98 54 Z M22 62 L12 70 L23 72 L16 81 L32 82 Z M106 62 L116 70 L105 72 L112 81 L96 82 Z M30 40 L46 34 L82 34 L98 40 L106 62 L96 82 L80 92 L48 92 L32 82 L22 62 Z M50 90 L78 90 L70 98 L58 98 Z" fill="#85CED1"/><path d="M29 27 L42 37 L32 47 Z M99 27 L86 37 L96 47 Z M61 35 L67 35 L64 47 Z M49 37 L55 36 L53 45 Z M79 37 L73 36 L75 45 Z M40 55 L55 58 L50 64 L42 61 Z M88 55 L73 58 L78 64 L86 61 Z M57 65 L71 65 L64 73 Z" fill="#0E1416"/><path d="M52 84 L61 84 C60.5 96 58.5 108 54.5 119 C53 107 52.5 95 52 84 Z M76 84 L67 84 C67.5 96 69.5 108 73.5 119 C75 107 75.5 95 76 84 Z" fill="#F2F5F4"/></svg>
+      <h2>Добавьте видео или субтитры</h2>
+      <p>Видео — извлечём дорожку субтитров и переведём. Файлы SRT, VTT, ASS — просто переведём. В одной очереди — что-то одно.</p>
+      <button class="btn primary" id="btn-add2">Выбрать файлы</button>
     </div>
-  </details>
+    <div class="table-wrap" id="table-wrap" hidden>
+      <table>
+        <thead><tr><th scope="col">Файл</th><th scope="col">Дорожка</th><th scope="col">Статус</th><th scope="col"><span class="sr-only" hidden>Убрать</span></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="drawer" id="drawer">
+      <div class="drawer-head">
+        <b>Журнал</b>
+        <span id="job-summary"></span>
+        <span class="bar" id="job-bar" hidden><i></i></span>
+        <span id="log-last"></span>
+        <button class="btn" id="btn-log" style="height:28px">Развернуть</button>
+      </div>
+      <pre id="log"></pre>
+    </div>
+  </section>
+
+  <aside class="inspector" aria-label="Выбранный файл">
+    <div class="insp-body" id="insp"></div>
+    <div class="insp-foot">
+      <span class="dot" id="key-dot"></span><span id="key-label">Ключ OpenAI…</span>
+      <span class="spacer"></span>
+      <button class="btn" id="btn-settings" style="height:28px">Настройки</button>
+    </div>
+  </aside>
 </div>
 
-<!-- File Queue -->
-<div class="card">
-  <div class="card-title">File Queue</div>
-
-  <!-- Add / clear -->
-  <div class="row" style="margin-bottom:12px">
-    <button id="btn-add" onclick="addFiles()" title="Video files (extract + translate) or subtitle files (translate) — not both">+ Add files</button>
-    <button class="danger" onclick="clearQueue()" id="btn-clear" disabled>Clear all</button>
-    <span id="queue-mode" class="mode-chip" style="display:none"></span>
-    <span id="queue-summary" style="font-size:12px;color:var(--muted);margin-left:4px"></span>
+<dialog id="settings" aria-labelledby="dlg-title">
+  <div class="dlg-head" id="dlg-title">Настройки</div>
+  <div class="dlg-body">
+    <div>
+      <div class="label">Ключ OpenAI</div>
+      <div class="hint" id="key-info" style="margin-bottom:8px"></div>
+      <div class="row">
+        <input type="password" id="key-input" placeholder="sk-…" autocomplete="off" spellcheck="false" aria-label="Новый ключ OpenAI">
+        <button class="btn primary" id="btn-key-save">Сохранить</button>
+      </div>
+      <div class="hint" id="key-msg" style="margin-top:6px"></div>
+    </div>
+    <div>
+      <div class="label">Перевод</div>
+      <div class="grid">
+        <div class="f"><label for="opt-parallel">Параллельных запросов на файл</label><input type="number" id="opt-parallel" min="1" max="64"></div>
+        <div class="f"><label for="opt-batch">Реплик в одном запросе</label><input type="number" id="opt-batch" min="1" max="500"></div>
+        <div class="f"><label for="opt-fpar">Файлов одновременно</label><input type="number" id="opt-fpar" min="1" max="10"></div>
+        <div class="f"><label for="opt-rpm">Лимит запросов в минуту (0 = нет)</label><input type="number" id="opt-rpm" min="0" max="100000"></div>
+        <div class="f"><label for="opt-temp">Температура (пусто = по умолчанию)</label><input type="number" id="opt-temp" min="0" max="2" step="0.05" placeholder="0.2"></div>
+      </div>
+    </div>
   </div>
-
-  <!-- Queue rule violations etc. -->
-  <div id="notice" role="alert" style="display:none">
-    <span id="notice-text"></span>
-    <button class="notice-close" onclick="hideNotice()" title="Dismiss">✕</button>
+  <div class="dlg-foot">
+    <button class="btn" id="btn-defaults">Сбросить</button>
+    <button class="btn primary" id="btn-dlg-close">Готово</button>
   </div>
-
-  <!-- Global stream picker — shown when all videos share identical tracks -->
-  <div id="uniform-picker">
-    <div class="up-title" id="uniform-title">All video files share the same subtitle tracks — pick one for all:</div>
-    <div class="stream-radio-list" id="uniform-stream-list"></div>
-  </div>
-
-  <!-- Per-file list -->
-  <div id="queue"></div>
-
-  <!-- Actions -->
-  <div class="row" style="margin-top:4px">
-    <button class="primary" id="btn-run" onclick="runBatch()" disabled>Run All</button>
-    <button class="danger" id="btn-cancel" onclick="cancelJob()" style="display:none">Cancel</button>
-  </div>
-</div>
-
-<!-- Overall progress -->
-<div class="card" id="progress-card">
-  <div class="progress-track"><div id="progress-fill"></div></div>
-  <div id="progress-label">0%</div>
-</div>
-
-<!-- Log -->
-<div id="log"></div>
+</dialog>
 
 <script>
 'use strict';
 
-// ── State ─────────────────────────────────────────────────────────────────────
-const S = {
-  files: [],        // [{id, path, name, type: 'video'|'subtitle', status, pct, streams, selStream, probeErr}]
-  jobFiles: [],     // files sent with the running job, in item order (SSE file_index is 1-based into this)
-  nextId: 0,
-  running: false,
-  uniform: false,   // all video files have same stream layout
-  uniformStreams: [],
-  uniformSel: null, // globally selected stream (uniform mode)
-};
-
-const $ = id => document.getElementById(id);
-
-// ── Log ───────────────────────────────────────────────────────────────────────
-function appendLog(text, cls) {
-  const el = $('log');
-  const sp = document.createElement('span');
-  sp.className = cls || 'ln';
-  sp.textContent = text + '\n';
-  el.appendChild(sp);
-  el.scrollTop = el.scrollHeight;
-}
-const log  = t => appendLog(t, 'ln');
-const warn = t => appendLog(t, 'lw');
-const ok   = t => appendLog(t, 'lo');
-const err  = t => appendLog(t, 'le');
-function clearLog() { $('log').innerHTML = ''; }
-
-// ── Progress ──────────────────────────────────────────────────────────────────
-function setPct(pct) {
-  $('progress-card').style.display = 'block';
-  $('progress-fill').style.width = pct + '%';
-  $('progress-label').textContent = pct + '%';
-}
-
 // ── Helpers ───────────────────────────────────────────────────────────────────
-function esc(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
-
-function basename(p) {
-  return p.replace(/\\/g, '/').split('/').pop();
-}
-
-// ── Notice (queue rule violations) ────────────────────────────────────────────
-let _noticeTimer = null;
-function showNotice(text) {
-  $('notice-text').textContent = text;
-  $('notice').style.display = 'flex';
-  clearTimeout(_noticeTimer);
-  _noticeTimer = setTimeout(hideNotice, 10000);
-}
-function hideNotice() { $('notice').style.display = 'none'; }
-
-// ── Queue management ──────────────────────────────────────────────────────────
-// The queue holds either only video files (extract + translate) or only subtitle files (translate).
-const MODE_LABEL = { video: '🎬 Video → extract + translate', subtitle: '📄 Subtitles → translate' };
-const KIND_NAME  = { video: 'video files', subtitle: 'subtitle files' };
-
-function queueMode() { return S.files.length ? S.files[0].type : null; }
-
-async function addFiles() {
-  try {
-    const r = await fetch('/api/browse', { method: 'POST' });
-    if (!r.ok) { err('Browse error: ' + await r.text()); return; }
-    const { files } = await r.json();
-    if (!files || !files.length) return;
-
-    const unsupported = files.filter(f => f.kind === 'other');
-    const picked = files.filter(f => f.kind !== 'other');
-    const kinds = new Set(picked.map(f => f.kind));
-    const skipped = unsupported.length
-      ? '\nUnsupported, skipped: ' + unsupported.map(f => basename(f.path)).join(', ')
-      : '';
-
-    if (kinds.size > 1) {
-      showNotice('You picked both video and subtitle files. Pick either only videos or only subtitles — nothing was added.');
-      return;
-    }
-    if (!picked.length) { showNotice('No supported files selected.' + skipped); return; }
-
-    const kind = picked[0].kind;
-    const mode = queueMode();
-    if (mode && mode !== kind) {
-      showNotice('The queue already has ' + KIND_NAME[mode] + '. Remove them (Clear all) to switch to ' +
-        KIND_NAME[kind] + ', or add more ' + KIND_NAME[mode] + ' — nothing was added.');
-      return;
-    }
-    if (skipped) showNotice(skipped.trim()); else hideNotice();
-
-    const existing = new Set(S.files.map(f => f.path));
-    let added = 0;
-    for (const { path } of picked) {
-      if (existing.has(path)) continue;
-      S.files.push({ id: S.nextId++, path, name: basename(path), type: kind, status: 'pending', pct: 0, streams: null, selStream: null, probeErr: null });
-      added++;
-    }
-
-    renderQueue();
-    refreshBtns();
-
-    // Auto-probe newly added video files
-    const toProbe = S.files.filter(f => f.type === 'video' && f.status === 'pending');
-    toProbe.forEach(f => { f.status = 'probing'; });
-    renderQueue();
-    await Promise.all(toProbe.map(f => probeFile(f)));
-    checkUniformity();
-    renderQueue();
-    refreshBtns();
-
-    if (added) log('Added ' + added + ' file(s).');
-  } catch (e) { err('Browse: ' + e.message); }
-}
-
-async function probeFile(f) {
-  try {
-    const r = await fetch('/api/probe', {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ video_file: f.path })
-    });
-    if (!r.ok) {
-      f.status = 'failed_probe';
-      f.probeErr = await r.text();
-      return;
-    }
-    const { streams } = await r.json();
-    f.streams = streams || [];
-    f.status = f.streams.length > 0 ? 'ready' : 'failed_probe';
-    if (!f.streams.length) f.probeErr = 'No subtitle streams found';
-  } catch (e) {
-    f.status = 'failed_probe';
-    f.probeErr = e.message;
+const $ = id => document.getElementById(id);
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'text') el.textContent = v;
+    else el.setAttribute(k, v === true ? '' : v);
   }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c);
+  return el;
 }
-
-function checkUniformity() {
-  const videos = S.files.filter(f => f.type === 'video' && f.status === 'ready');
-  if (videos.length === 0) {
-    S.uniform = false;
-    S.uniformStreams = [];
-    return;
-  }
-  const sig = s => s.codec + '|' + s.language + '|' + s.title;
-  const ref = videos[0].streams.map(sig).join(';;');
-  S.uniform = videos.every(f => f.streams.map(sig).join(';;') === ref);
-  S.uniformStreams = S.uniform ? videos[0].streams : [];
-  // Keep previously chosen stream if still valid
-  if (S.uniform && S.uniformSel) {
-    const still = S.uniformStreams.find(s => s.index === S.uniformSel.index);
-    if (!still) S.uniformSel = null;
-  }
-  if (!S.uniform) S.uniformSel = null;
-}
-
-function setUniformStream(stream) {
-  S.uniformSel = stream;
-  S.files.filter(f => f.type === 'video').forEach(f => { f.selStream = stream; });
-  renderQueue();
-  refreshBtns();
-}
-
-function setFileStream(id, stream) {
-  const f = S.files.find(x => x.id === id);
-  if (f) { f.selStream = stream; renderQueue(); refreshBtns(); }
-}
-
-function removeFile(id) {
-  S.files = S.files.filter(f => f.id !== id);
-  checkUniformity();
-  renderQueue();
-  refreshBtns();
-}
-
-function clearQueue() {
-  S.files = [];
-  S.uniform = false;
-  S.uniformStreams = [];
-  S.uniformSel = null;
-  renderQueue();
-  refreshBtns();
-}
-
-// ── Rendering ─────────────────────────────────────────────────────────────────
-function renderQueue() {
-  // Uniform picker
-  const up = $('uniform-picker');
-  if (S.uniform && S.uniformStreams.length > 0 && !S.running) {
-    up.style.display = 'block';
-    $('uniform-title').textContent =
-      'All ' + S.files.filter(f=>f.type==='video'&&f.status==='ready').length +
-      ' video files share identical subtitle tracks — pick one for all:';
-    const list = $('uniform-stream-list');
-    list.innerHTML = '';
-    S.uniformStreams.forEach(s => {
-      const row = document.createElement('div');
-      row.className = 'stream-radio' + (S.uniformSel && S.uniformSel.index === s.index ? ' sel' : '');
-      const inp = document.createElement('input');
-      inp.type = 'radio'; inp.name = 'us'; inp.checked = !!(S.uniformSel && S.uniformSel.index === s.index);
-      const lbl = document.createElement('span');
-      lbl.className = 'sr-label';
-      const title = s.title ? ' · <em>' + esc(s.title) + '</em>' : '';
-      lbl.innerHTML = '<strong>0:' + s.index + '</strong> · ' + esc(s.language||'und') + ' · <code>' + esc(s.codec||'?') + '</code>' + title;
-      row.appendChild(inp);
-      row.appendChild(lbl);
-      row.addEventListener('click', () => setUniformStream(s));
-      list.appendChild(row);
-    });
-  } else {
-    up.style.display = 'none';
-  }
-
-  // File rows
-  const qel = $('queue');
-  qel.innerHTML = '';
-  S.files.forEach(f => {
-    const div = document.createElement('div');
-    div.className = 'qf';
-    div.id = 'qf-' + f.id;
-
-    // Top row
-    const top = document.createElement('div');
-    top.className = 'qf-top';
-
-    const icon = document.createElement('span');
-    icon.className = 'qf-icon';
-    icon.textContent = f.type === 'video' ? '🎬' : '📄';
-
-    const name = document.createElement('span');
-    name.className = 'qf-name';
-    name.textContent = f.name;
-    name.title = f.path;
-
-    const badge = document.createElement('span');
-    badge.className = 'qf-badge ' + statusBadgeClass(f);
-    badge.textContent = statusLabel(f);
-
-    const rem = document.createElement('button');
-    rem.className = 'qf-remove';
-    rem.textContent = '✕';
-    rem.disabled = S.running;
-    rem.onclick = () => removeFile(f.id);
-
-    top.appendChild(icon);
-    top.appendChild(name);
-    top.appendChild(badge);
-    top.appendChild(rem);
-    div.appendChild(top);
-
-    // Progress bar
-    const barWrap = document.createElement('div');
-    barWrap.className = 'qf-bar-wrap';
-    const barFill = document.createElement('div');
-    barFill.className = 'qf-bar-fill' + (f.status === 'done' ? ' done' : f.status === 'failed' ? ' failed' : '');
-    barFill.style.width = f.pct + '%';
-    barWrap.appendChild(barFill);
-    div.appendChild(barWrap);
-
-    // Per-file stream picker (only when not uniform and video is ready and not running/done)
-    if (f.type === 'video' && f.status === 'ready' && !S.uniform && !S.running) {
-      const sp = document.createElement('div');
-      sp.className = 'qf-streams';
-      const srl = document.createElement('div');
-      srl.className = 'stream-radio-list';
-      (f.streams || []).forEach(s => {
-        const row = document.createElement('div');
-        row.className = 'stream-radio' + (f.selStream && f.selStream.index === s.index ? ' sel' : '');
-        const inp = document.createElement('input');
-        inp.type = 'radio'; inp.name = 'str-' + f.id;
-        inp.checked = !!(f.selStream && f.selStream.index === s.index);
-        const lbl = document.createElement('span');
-        lbl.className = 'sr-label';
-        const title = s.title ? ' · <em>' + esc(s.title) + '</em>' : '';
-        lbl.innerHTML = '<strong>0:' + s.index + '</strong> · ' + esc(s.language||'und') + ' · <code>' + esc(s.codec||'?') + '</code>' + title;
-        row.appendChild(inp);
-        row.appendChild(lbl);
-        const sid = f.id;
-        row.addEventListener('click', () => setFileStream(sid, s));
-        srl.appendChild(row);
-      });
-      sp.appendChild(srl);
-      div.appendChild(sp);
-    }
-
-    // Probe error
-    if (f.probeErr) {
-      const pe = document.createElement('div');
-      pe.style.cssText = 'font-size:11px;color:var(--err);margin-top:3px';
-      pe.textContent = f.probeErr;
-      div.appendChild(pe);
-    }
-
-    qel.appendChild(div);
+const basename = p => p.replace(/\\/g, '/').split('/').pop();
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
   });
-
-  // Mode chip
-  const mode = queueMode();
-  $('queue-mode').style.display = mode ? 'inline-block' : 'none';
-  $('queue-mode').textContent = mode ? MODE_LABEL[mode] : '';
-
-  // Summary
-  const total = S.files.length;
-  const done = S.files.filter(f => f.status === 'done').length;
-  const failed = S.files.filter(f => f.status === 'failed').length;
-  let sumText = total ? total + ' file' + (total !== 1 ? 's' : '') : '';
-  if (done) sumText += ' · ' + done + ' done';
-  if (failed) sumText += ' · ' + failed + ' failed';
-  $('queue-summary').textContent = sumText;
+  if (!r.ok) throw new Error(await errorText(r));
+  return r.json();
+}
+async function errorText(r) {
+  const t = (await r.text()).trim();
+  try { const j = JSON.parse(t); if (j && j.error) return j.error; } catch (_) {}
+  return t || ('HTTP ' + r.status);
 }
 
-function statusBadgeClass(f) {
-  if (f.status === 'failed_probe') return 'failed';
-  return f.status;
+// "Noras.Harbor.Lights.S06E02.The.Keepers.Letter.1080p.NF.WEB-DL.mkv" → {ep:"S06E02", title:"The Keepers Letter"}
+const QUALITY = /^(\d{3,4}p|2160p|4k|uhd|web|web-?dl|webrip|nf|amzn|dsnp|hmax|atvp|blu-?ray|bdrip|bdremux|remux|hdr|dv|x26[45]|h\.?26[45]|hevc|avc|ddp?\d?|aac\d?|dts|truehd|atmos|multi|dual|msubs|rus|eng|extended|proper|repack)$/i;
+function prettyName(name) {
+  const parts = name.replace(/\.[^.]+$/, '').split(/[.\s_]+/);
+  const i = parts.findIndex(p => /^S\d{1,2}E\d{1,3}$/i.test(p));
+  if (i < 0) return { ep: '', title: name };
+  const rest = [];
+  for (const p of parts.slice(i + 1)) { if (QUALITY.test(p) || /^sub$/i.test(p)) break; rest.push(p); }
+  return { ep: parts[i].toUpperCase(), title: rest.join(' ') || parts.slice(0, i).join(' ') };
 }
 
-function statusLabel(f) {
-  switch (f.status) {
-    case 'pending':      return 'Pending';
-    case 'probing':      return 'Probing…';
-    case 'ready':        return f.type === 'video' ? (f.selStream ? '✓ Ready' : 'Pick stream') : 'Ready';
-    case 'failed_probe': return 'Probe failed';
-    case 'running':      return f.pct > 0 ? f.pct + '%' : 'Running…';
-    case 'done':         return '✓ Done';
-    case 'failed':       return '✗ Failed';
-    default:             return f.status;
-  }
+// ── Options (persisted) ───────────────────────────────────────────────────────
+const DEFAULTS = { lang: 'Русский', model: 'gpt-5.6-luna', parallel: 16, batch: 80, fpar: 3, rpm: 0, temp: '' };
+const OPT_FIELDS = { lang: 'opt-lang', model: 'opt-model', parallel: 'opt-parallel', batch: 'opt-batch', fpar: 'opt-fpar', rpm: 'opt-rpm', temp: 'opt-temp' };
+function loadOptions() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('subtool.options') || '{}') || {}; } catch (_) {}
+  for (const [k, id] of Object.entries(OPT_FIELDS)) $(id).value = saved[k] ?? DEFAULTS[k];
 }
-
-// ── Button state ──────────────────────────────────────────────────────────────
-function canRun() {
-  if (S.running || S.files.length === 0) return false;
-  // All files must be out of probing state
-  if (S.files.some(f => f.status === 'probing')) return false;
-  // All ready video files need a stream selected
-  const needStream = S.files.filter(f => f.type === 'video' && f.status === 'ready');
-  if (needStream.some(f => !f.selStream)) return false;
-  // Must have at least one actionable file
-  const actionable = S.files.filter(f => f.status === 'ready' || f.type === 'subtitle');
-  return actionable.length > 0;
+function saveOptions() {
+  const o = {};
+  for (const [k, id] of Object.entries(OPT_FIELDS)) o[k] = $(id).value;
+  try { localStorage.setItem('subtool.options', JSON.stringify(o)); } catch (_) {}
 }
-
-function refreshBtns() {
-  $('btn-run').disabled    = !canRun();
-  $('btn-add').disabled    = S.running;
-  $('btn-clear').disabled  = S.running || S.files.length === 0;
-  $('btn-cancel').style.display = S.running ? 'inline-block' : 'none';
+function num(id, def, lo, hi) {
+  const v = Number($(id).value);
+  return $(id).value.trim() !== '' && Number.isFinite(v) ? Math.min(Math.max(Math.round(v), lo), hi) : def;
 }
-
-function setRunning(v) {
-  S.running = v;
-  refreshBtns();
-}
-
-// ── SSE job ───────────────────────────────────────────────────────────────────
-let _disconnectPoll = null;
-
-function clearDisconnectPoll() {
-  if (_disconnectPoll) { clearInterval(_disconnectPoll); _disconnectPoll = null; }
-}
-
-async function streamJob(url, body) {
-  clearLog();
-  setPct(0);
-  setRunning(true);
-  clearDisconnectPoll();
-
-  let gotTerminal = false;
-
-  try {
-    const r = await fetch(url, {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify(body)
-    });
-    if (!r.ok) {
-      const txt = (await r.text()).trim();
-      if (r.status === 409) {
-        err('A job is already running — cancel it first.');
-      } else {
-        err('HTTP ' + r.status);
-        if (txt) err(txt);
-      }
-      return;
-    }
-
-    const reader  = r.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = '';
-
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const lines = buf.split('\n');
-      buf = lines.pop();
-      for (const line of lines) {
-        if (!line.startsWith('data:')) continue;
-        const j = line.slice(5).trim();
-        if (!j) continue;
-        try {
-          const ev = JSON.parse(j);
-          if (ev.type === 'done' || ev.type === 'error') gotTerminal = true;
-          handleEv(ev);
-        } catch (pe) {
-          warn('[parse error] ' + pe.message);
-        }
-      }
-    }
-    if (buf.startsWith('data:')) {
-      const j = buf.slice(5).trim();
-      if (j) try { const ev = JSON.parse(j); if (ev.type==='done'||ev.type==='error') gotTerminal=true; handleEv(ev); } catch(_){}
-    }
-
-    if (!gotTerminal) {
-      warn('Stream disconnected — job still running in background.');
-      warn('Polling for completion…');
-      _disconnectPoll = setInterval(async () => {
-        try {
-          const sr = await fetch('/api/status');
-          const { running } = await sr.json();
-          if (!running) { clearDisconnectPoll(); ok('Job finished. Check output folder.'); setRunning(false); }
-        } catch(_){}
-      }, 3000);
-      return;
-    }
-  } catch (e) {
-    if (!gotTerminal) {
-      err('Connection lost: ' + e.message);
-      warn('Job may still run in background. Polling…');
-      _disconnectPoll = setInterval(async () => {
-        try {
-          const sr = await fetch('/api/status');
-          const { running } = await sr.json();
-          if (!running) { clearDisconnectPoll(); ok('Job finished. Check output folder.'); setRunning(false); }
-        } catch(_){}
-      }, 3000);
-      return;
-    }
-  } finally {
-    if (gotTerminal) { clearDisconnectPoll(); setRunning(false); renderQueue(); }
-  }
-}
-
-function handleEv(ev) {
-  // Per-file events
-  if (ev.type === 'file_status' && ev.file_index > 0) {
-    const f = S.jobFiles[ev.file_index - 1];
-    if (f) {
-      f.status = ev.file_status;
-      if (ev.file_status === 'done') f.pct = 100;
-      if (ev.file_status === 'failed') f.message = ev.message || '';
-      updateFileRow(f);
-    }
-    return;
-  }
-  if (ev.type === 'file_progress' && ev.file_index > 0) {
-    const f = S.jobFiles[ev.file_index - 1];
-    if (f) { f.pct = ev.pct || 0; updateFileRowBar(f); }
-    return;
-  }
-
-  // Global events
-  switch (ev.type) {
-    case 'log':
-      if (ev.level === 'warn')       warn(ev.message);
-      else if (ev.level === 'ok')    ok(ev.message);
-      else if (ev.level === 'error') err(ev.message);
-      else                           log(ev.message);
-      break;
-    case 'progress':
-      setPct(ev.pct != null ? ev.pct : 0);
-      break;
-    case 'done':
-      ok(ev.message || 'Done.');
-      setPct(100);
-      break;
-    case 'error':
-      err('ERROR: ' + (ev.message || '?'));
-      break;
-  }
-}
-
-// Efficient partial re-renders so we don't thrash the whole list
-function updateFileRow(f) {
-  const row = document.getElementById('qf-' + f.id);
-  if (!row) { renderQueue(); return; }
-  // Update badge
-  const badge = row.querySelector('.qf-badge');
-  if (badge) { badge.className = 'qf-badge ' + statusBadgeClass(f); badge.textContent = statusLabel(f); }
-  // Update bar class
-  const fill = row.querySelector('.qf-bar-fill');
-  if (fill) {
-    fill.className = 'qf-bar-fill' + (f.status==='done'?' done':f.status==='failed'?' failed':'');
-    fill.style.width = f.pct + '%';
-  }
-}
-
-function updateFileRowBar(f) {
-  const row = document.getElementById('qf-' + f.id);
-  if (!row) return;
-  const fill = row.querySelector('.qf-bar-fill');
-  if (fill) fill.style.width = f.pct + '%';
-  const badge = row.querySelector('.qf-badge');
-  if (badge && f.status === 'running') badge.textContent = statusLabel(f);
-}
-
-// ── Run ───────────────────────────────────────────────────────────────────────
-function opts() {
+function jobOptions() {
+  const t = $('opt-temp').value.trim();
+  const tv = Number(t);
   return {
-    model:       $('opt-model').value.trim()       || 'gpt-5.6-luna',
-    lang:        $('opt-lang').value.trim()        || 'Russian',
-    parallel:    parseInt($('opt-parallel').value) || 16,
-    batch_size:  parseInt($('opt-batch').value)    || 80,
-    temperature: parseFloat($('opt-temp').value)   || 0.2,
-    rpm:          parseInt($('opt-rpm').value)       || 0,
-    file_parallel: parseInt($('opt-fpar').value)    || 3,
+    lang: $('opt-lang').value.trim() || DEFAULTS.lang,
+    model: $('opt-model').value.trim() || DEFAULTS.model,
+    parallel: num('opt-parallel', DEFAULTS.parallel, 1, 64),
+    batch_size: num('opt-batch', DEFAULTS.batch, 1, 500),
+    file_parallel: num('opt-fpar', DEFAULTS.fpar, 1, 10),
+    rpm: num('opt-rpm', DEFAULTS.rpm, 0, 100000),
+    temperature: t !== '' && Number.isFinite(tv) ? Math.min(Math.max(tv, 0), 2) : null,
   };
 }
 
-function runBatch() {
-  const items = [];
-  const jobFiles = [];
-  for (const f of S.files) {
-    if (f.type === 'subtitle') {
-      items.push({ srt_file: f.path });
-    } else if (f.type === 'video' && f.selStream) {
-      const s = f.selStream;
-      items.push({
-        video_file: f.path,
-        stream_index: s.index, selection_n: s.selection_n,
-        codec: s.codec||'', language: s.language||'', title: s.title||''
-      });
-    } else {
-      continue; // failed_probe videos are skipped
+// ── State ─────────────────────────────────────────────────────────────────────
+// file: {id, path, name, kind:'video'|'subtitle', probe:'pending'|'probing'|'ok'|'error', probeErr,
+//        streams, stream, job: null|'queued'|'running'|'done'|'failed', pct, msg}
+const S = {
+  files: [], nextId: 1, sel: null,
+  running: false, cancelling: false, orphan: false,
+  jobId: 0, jobFiles: [], jobPct: 0, lastSummary: '',
+  applyAll: true, adding: false,
+};
+const BITMAP = new Set(['hdmv_pgs_subtitle', 'dvd_subtitle', 'dvb_subtitle', 'xsub']);
+const translatable = s => s.translatable ?? !BITMAP.has(String(s.codec).toLowerCase());
+const sig = s => [s.language, s.codec, s.title].join('|');
+const queueMode = () => S.files.length ? S.files[0].kind : null;
+const fileById = id => S.files.find(f => f.id === id);
+const ready = f => f.kind === 'subtitle' || (f.probe === 'ok' && f.stream);
+const runnable = () => S.files.filter(f => ready(f) && f.job !== 'done');
+
+// ── Notice ────────────────────────────────────────────────────────────────────
+let noticeTimer;
+function notice(text, kind) {
+  $('notice-text').textContent = text;
+  $('notice').className = kind === 'info' ? 'info' : '';
+  $('notice').style.display = 'flex';
+  clearTimeout(noticeTimer);
+  if (kind === 'info') noticeTimer = setTimeout(hideNotice, 8000);
+}
+function hideNotice() { $('notice').style.display = 'none'; }
+
+// ── Log ───────────────────────────────────────────────────────────────────────
+const LOG_MAX = 3000;
+function logLine(text, level) {
+  const pre = $('log');
+  const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
+  pre.append(h('span', { class: level ? 'l-' + level : null, text: text + '\n' }));
+  while (pre.childNodes.length > LOG_MAX) pre.firstChild.remove();
+  if (atBottom) pre.scrollTop = pre.scrollHeight;
+  $('log-last').textContent = text;
+  $('log-last').className = level ? 'l-' + level : '';
+}
+
+// ── Adding files ──────────────────────────────────────────────────────────────
+async function addFiles() {
+  if (S.adding || S.running) return;
+  S.adding = true; render();
+  try {
+    const { files } = await api('/api/browse', {});
+    if (!files || !files.length) return;
+    const other = files.filter(f => f.kind === 'other');
+    const picked = files.filter(f => f.kind !== 'other');
+    const kinds = new Set(picked.map(f => f.kind));
+    const skipped = other.length ? 'Не поддерживаются, пропущены: ' + other.map(f => basename(f.path)).join(', ') : '';
+    if (kinds.size > 1) {
+      notice('Выбраны и видео, и субтитры. Выберите что-то одно — ничего не добавлено.');
+      return;
     }
-    jobFiles.push(f);
+    if (!picked.length) { notice(skipped || 'Не выбрано ни одного подходящего файла.'); return; }
+    const kind = picked[0].kind, mode = queueMode();
+    if (mode && mode !== kind) {
+      notice(mode === 'video'
+        ? 'В очереди уже видео. Чтобы переводить файлы субтитров, сначала очистите очередь — ничего не добавлено.'
+        : 'В очереди уже субтитры. Чтобы работать с видео, сначала очистите очередь — ничего не добавлено.');
+      return;
+    }
+    if (skipped) notice(skipped, 'info'); else hideNotice();
+
+    const known = new Set(S.files.map(f => f.path.toLowerCase()));
+    const added = [];
+    for (const { path } of picked) {
+      if (known.has(path.toLowerCase())) continue;
+      known.add(path.toLowerCase());
+      const f = { id: S.nextId++, path, name: basename(path), kind, probe: kind === 'video' ? 'pending' : 'ok',
+                  probeErr: '', streams: [], stream: null, job: null, pct: 0, msg: '' };
+      S.files.push(f); added.push(f);
+    }
+    if (added.length && S.sel == null) S.sel = added[0].id;
+    render();
+    await probeAll(added.filter(f => f.kind === 'video'));
+  } catch (e) {
+    notice('Не удалось открыть выбор файлов: ' + e.message);
+  } finally {
+    S.adding = false; render();
   }
-  if (!items.length) return;
+}
 
-  S.jobFiles = jobFiles;
-  jobFiles.forEach(f => { f.status = 'pending'; f.pct = 0; });
-  renderQueue();
+async function probeAll(videos) {
+  const queue = [...videos];
+  const worker = async () => { for (let f; (f = queue.shift());) await probe(f); };
+  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+}
 
-  streamJob('/api/batch', { items, ...opts() });
+async function probe(f) {
+  if (!fileById(f.id)) return; // removed meanwhile
+  f.probe = 'probing'; render();
+  try {
+    const { streams } = await api('/api/probe', { video_file: f.path });
+    f.streams = streams || [];
+    const usable = f.streams.filter(translatable);
+    if (!f.streams.length) { f.probe = 'error'; f.probeErr = 'В файле нет дорожек субтитров.'; }
+    else if (!usable.length) { f.probe = 'error'; f.probeErr = 'Субтитры только картинками (PGS/VobSub) — их нельзя перевести.'; }
+    else { f.probe = 'ok'; f.stream = pickDefaultStream(f, usable); }
+  } catch (e) {
+    f.probe = 'error'; f.probeErr = e.message;
+  }
+  render();
+}
+
+// Same track as already chosen for other videos (by language+codec+title), else English, else the first text track.
+function pickDefaultStream(f, usable) {
+  const other = S.files.find(x => x !== f && x.kind === 'video' && x.stream);
+  if (S.applyAll && other) {
+    const m = usable.find(s => sig(s) === sig(other.stream));
+    if (m) return m;
+  }
+  return usable.find(s => /^en/i.test(s.language)) || usable[0];
+}
+
+function chooseStream(f, s) {
+  f.stream = s;
+  if (S.applyAll) {
+    for (const x of S.files) {
+      if (x === f || x.kind !== 'video' || x.probe !== 'ok') continue;
+      const m = x.streams.find(t => translatable(t) && sig(t) === sig(s));
+      if (m) x.stream = m; // each file keeps its own stream index
+    }
+  }
+  render();
+}
+
+function removeFile(id) {
+  if (S.running) return;
+  S.files = S.files.filter(f => f.id !== id);
+  if (S.sel === id) S.sel = S.files.length ? S.files[0].id : null;
+  render();
+}
+
+function clearQueue() {
+  if (S.running || !S.files.length) return;
+  S.files = []; S.sel = null; S.lastSummary = ''; hideNotice();
+  render();
+}
+
+// ── Running ───────────────────────────────────────────────────────────────────
+function onRunClick() {
+  if (S.running) { cancelJob(); return; }
+  let files = runnable();
+  if (!files.length) {
+    const doneAll = S.files.filter(ready);
+    if (!doneAll.length) return;
+    if (!confirm('Все файлы уже переведены. Перевести заново?')) return;
+    files = doneAll;
+  }
+  startJob(files);
+}
+
+function startJob(files) {
+  const items = files.map(f => f.kind === 'subtitle' ? { srt_file: f.path } : {
+    video_file: f.path, stream_index: f.stream.index, selection_n: f.stream.selection_n,
+    codec: f.stream.codec || '', language: f.stream.language || '', title: f.stream.title || '',
+  });
+  for (const f of files) { f.job = 'queued'; f.pct = 0; f.msg = ''; }
+  S.jobFiles = files; S.jobPct = 0; S.lastSummary = '';
+  saveOptions(); hideNotice();
+  logLine('── Запуск: ' + files.length + ' файл(ов) ──');
+  streamJob(++S.jobId, { items, ...jobOptions() });
+}
+
+async function streamJob(myId, body) {
+  S.running = true; S.cancelling = false; render();
+  let terminal = false, lost = false;
+  try {
+    const r = await fetch('/api/batch', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+    if (!r.ok) { notice(await errorText(r)); return; }
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = '';
+    const feed = chunk => {
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        for (const line of block.split(/\r?\n/)) {
+          if (!line.startsWith('data:')) continue;
+          try {
+            const ev = JSON.parse(line.slice(5));
+            if (myId !== S.jobId) continue; // stale stream
+            if (ev.type === 'done' || ev.type === 'error') terminal = true;
+            onEvent(ev);
+          } catch (_) { /* ignore malformed line */ }
+        }
+      }
+    };
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      feed(dec.decode(value, { stream: true }));
+    }
+    feed(dec.decode() + '\n\n');
+    if (!terminal) lost = true;
+  } catch (e) {
+    if (!terminal) { lost = true; logLine('Связь с задачей прервалась: ' + e.message, 'warn'); }
+  } finally {
+    if (myId !== S.jobId) return;
+    if (lost) waitForServer(myId); else finishJob(myId);
+  }
+}
+
+// The stream dropped but the job may still run on the server: poll until it ends.
+async function waitForServer(myId) {
+  logLine('Жду окончания задачи на сервере…', 'warn');
+  for (;;) {
+    await new Promise(r => setTimeout(r, 2000));
+    if (myId !== S.jobId) return;
+    try { const { running } = await api('/api/status'); if (!running) break; } catch (_) {}
+  }
+  notice('Связь с задачей была потеряна. Задача завершилась — проверьте результат рядом с исходными файлами.', 'info');
+  finishJob(myId);
+}
+
+function finishJob(myId) {
+  if (myId !== S.jobId) return;
+  S.running = false; S.cancelling = false; S.orphan = false;
+  resumeCache.clear();
+  for (const f of S.jobFiles) if (f.job === 'queued' || f.job === 'running') { f.job = null; f.pct = 0; }
+  render();
 }
 
 async function cancelJob() {
-  clearDisconnectPoll();
-  try {
-    await fetch('/api/cancel', { method: 'POST' });
-    warn('Cancel signal sent…');
-    setRunning(false);
-  } catch (e) { err('Cancel: ' + e.message); }
+  if (S.cancelling) return;
+  S.cancelling = true; render();
+  try { await api('/api/cancel', {}); logLine('Останавливаю…', 'warn'); }
+  catch (e) { S.cancelling = false; notice('Не удалось остановить: ' + e.message); render(); }
 }
 
-// ── API Key ───────────────────────────────────────────────────────────────────
-async function loadKey() {
-  try {
-    const r = await fetch('/api/key');
-    const d = await r.json();
-    const st = $('key-status');
-    const btn = $('key-edit-btn');
-    if (d.source === 'env') {
-      st.innerHTML = '<code style="font-size:12px;background:#2a2a2a;padding:1px 6px;border-radius:3px">' + esc(d.masked) + '</code>'
-        + ' <span style="color:var(--muted);font-size:11px">via OPENAI_API_KEY env — cannot edit here</span>';
-      btn.disabled = true;
-    } else if (d.source === 'file') {
-      st.innerHTML = '<span style="color:var(--ok)">●</span> <code style="font-size:12px;background:#2a2a2a;padding:1px 6px;border-radius:3px">' + esc(d.masked) + '</code>'
-        + ' <span style="color:var(--muted);font-size:11px">(~/.openai_key)</span>';
-      btn.disabled = false;
-      btn.textContent = 'Change key';
-    } else {
-      st.innerHTML = '<span style="color:var(--err)">● Not set</span>';
-      btn.disabled = false;
-      btn.textContent = 'Add key';
-    }
-  } catch(e) {
-    $('key-status').textContent = 'Failed to load key status';
+function onEvent(ev) {
+  const f = ev.file_index > 0 ? S.jobFiles[ev.file_index - 1] : null;
+  const tag = f ? '[' + (prettyName(f.name).ep || f.name.slice(0, 24)) + '] ' : '';
+  switch (ev.type) {
+    case 'file_status':
+      if (!f) return;
+      if (ev.file_status === 'running') f.job = 'running';
+      else if (ev.file_status === 'done') { f.job = 'done'; f.pct = 100; }
+      else if (ev.file_status === 'failed') { f.job = 'failed'; f.msg = ev.message || ''; }
+      render(); return;
+    case 'file_progress':
+      if (f) { f.pct = ev.pct || 0; renderRow(f); }
+      return;
+    case 'progress':
+      S.jobPct = ev.pct || 0; renderSummary(); return;
+    case 'log':
+      logLine(tag + ev.message, ev.level === 'normal' ? '' : ev.level); return;
+    case 'done':
+      S.lastSummary = ev.message || 'Готово';
+      logLine(S.lastSummary, 'ok');
+      if (S.jobFiles.some(x => x.job === 'failed')) notice(S.lastSummary + '. Ошибки — в панели справа у каждого файла.');
+      return;
+    case 'error':
+      logLine(ev.message || 'Ошибка', 'err');
+      if (ev.message !== 'Остановлено.') notice(ev.message || 'Ошибка');
+      S.lastSummary = ev.message === 'Остановлено.' ? 'Остановлено' : 'Ошибка';
+      return;
   }
 }
 
-function startEditKey() {
-  $('key-view').style.display = 'none';
-  $('key-edit').style.display = 'flex';
-  $('key-msg').style.display = 'none';
-  $('key-input').focus();
+// ── Rendering ─────────────────────────────────────────────────────────────────
+function render() {
+  const mode = queueMode();
+  $('mode-chip').hidden = !mode;
+  $('mode-chip').textContent = mode === 'video' ? 'Видео → извлечь и перевести' : 'Субтитры → перевести';
+  $('empty').hidden = S.files.length > 0;
+  $('table-wrap').hidden = S.files.length === 0;
+  $('empty').style.display = S.files.length ? 'none' : '';
+
+  const tb = $('rows');
+  tb.replaceChildren(...S.files.map(rowFor));
+  renderButtons();
+  renderSummary();
+  renderInspector();
 }
 
-function cancelEditKey() {
-  $('key-edit').style.display = 'none';
-  $('key-view').style.display = 'flex';
-  $('key-input').value = '';
+function rowStatus(f) {
+  if (f.job === 'running') return { text: f.pct ? f.pct + '%' : 'Идёт…', cls: 'run', bar: f.pct, barCls: '' };
+  if (f.job === 'queued') return { text: 'Ждёт', cls: '', bar: 0, barCls: '' };
+  if (f.job === 'done') return { text: 'Готово', cls: 'ok', bar: 100, barCls: 'ok' };
+  if (f.job === 'failed') return { text: 'Ошибка', cls: 'err', bar: 100, barCls: 'err' };
+  if (f.probe === 'probing' || f.probe === 'pending') return { text: 'Анализ…', cls: 'run', bar: 0, barCls: '' };
+  if (f.probe === 'error') return { text: 'Не подходит', cls: 'err', bar: 0, barCls: '' };
+  if (f.kind === 'video' && !f.stream) return { text: 'Выбрать дорожку', cls: 'need', bar: 0, barCls: '' };
+  return { text: 'Готов', cls: '', bar: 0, barCls: '' };
 }
 
+function trackLabel(f) {
+  if (f.kind === 'subtitle') return f.name.split('.').pop().toUpperCase();
+  if (!f.stream) return f.probe === 'ok' ? '—' : '';
+  const s = f.stream;
+  return [s.language || 'und', String(s.codec || '').replace('subrip', 'SRT').replace('webvtt', 'VTT').toUpperCase(), '0:' + s.index].join(' · ');
+}
+
+function rowFor(f) {
+  const st = rowStatus(f), pn = prettyName(f.name);
+  const tr = h('tr', { class: f.id === S.sel ? 'sel' : null, 'data-id': f.id, title: f.path,
+    onclick: e => { if (!e.target.closest('.x')) { S.sel = f.id; render(); } } },
+    h('td', { class: 'c-name' },
+      h('div', { class: 'name' },
+        pn.ep && h('span', { class: 'ep', text: pn.ep }),
+        h('button', { class: 't', style: 'background:none;border:0;padding:0;text-align:left;min-width:0;max-width:100%',
+          text: pn.ep ? pn.title : f.name, 'aria-label': 'Выбрать ' + f.name }))),
+    h('td', { class: 'c-track', text: trackLabel(f) }),
+    h('td', { class: 'c-status' },
+      h('div', { class: 'status' },
+        h('span', { class: 'bar ' + st.barCls }, h('i', { style: 'width:' + st.bar + '%' })),
+        h('span', { class: 'st ' + st.cls, text: st.text }))),
+    h('td', { class: 'c-x' },
+      h('button', { class: 'x', 'aria-label': 'Убрать из очереди', disabled: S.running, onclick: () => removeFile(f.id) }, '✕')));
+  return tr;
+}
+
+function renderRow(f) {
+  const old = document.querySelector('tr[data-id="' + f.id + '"]');
+  if (old) old.replaceWith(rowFor(f));
+}
+
+function renderButtons() {
+  $('btn-add').disabled = S.running || S.adding;
+  $('btn-add2').disabled = S.running || S.adding;
+  $('btn-clear').disabled = S.running || !S.files.length;
+  const run = $('btn-run');
+  if (S.running) {
+    run.className = 'btn stop';
+    run.textContent = S.cancelling ? 'Останавливаю…' : '■ Остановить';
+    run.disabled = S.cancelling;
+    return;
+  }
+  run.className = 'btn primary';
+  const busy = S.files.some(f => f.probe === 'probing' || f.probe === 'pending');
+  const needTrack = S.files.some(f => f.kind === 'video' && f.probe === 'ok' && !f.stream);
+  const todo = runnable().length, readyAll = S.files.filter(ready).length;
+  run.textContent = todo ? '▶ Запустить' + (todo > 1 ? ' (' + todo + ')' : '') : readyAll ? '↻ Перевести заново' : '▶ Запустить';
+  run.disabled = busy || needTrack || readyAll === 0;
+  run.title = busy ? 'Идёт анализ видео…' : needTrack ? 'Выберите дорожку для всех видео' : '';
+}
+
+function renderSummary() {
+  const bar = $('job-bar');
+  if (S.running) {
+    const n = S.jobFiles.length, done = S.jobFiles.filter(f => f.job === 'done' || f.job === 'failed').length;
+    $('job-summary').textContent = S.orphan ? 'Идёт задача, начатая до перезагрузки' : 'Перевод · ' + done + ' из ' + n + ' · ' + S.jobPct + '%';
+    bar.hidden = S.orphan; bar.firstChild.style.width = S.jobPct + '%';
+    return;
+  }
+  bar.hidden = true;
+  const n = S.files.length;
+  if (!n) { $('job-summary').textContent = ''; return; }
+  const done = S.files.filter(f => f.job === 'done').length, failed = S.files.filter(f => f.job === 'failed').length;
+  let t = n + ' в очереди';
+  if (done) t += ' · ' + done + ' готово';
+  if (failed) t += ' · ' + failed + ' с ошибкой';
+  $('job-summary').textContent = S.lastSummary ? S.lastSummary + ' · ' + t : t;
+}
+
+// Inspector: details of the selected file.
+let outReq = 0;
+function renderInspector() {
+  const box = $('insp');
+  const f = fileById(S.sel);
+  if (!f) { box.replaceChildren(h('div', { class: 'insp-empty', text: S.files.length ? 'Выберите файл в очереди.' : 'Здесь появятся детали выбранного файла: дорожка, куда сохранится перевод, ошибки.' })); return; }
+  const pn = prettyName(f.name);
+  const parts = [
+    h('div', {},
+      h('div', { class: 'label', text: f.kind === 'video' ? 'Видео' : 'Субтитры' }),
+      h('div', { class: 'insp-title', text: pn.ep ? pn.ep + ' · ' + pn.title : f.name }),
+      h('div', { class: 'path', text: f.path })),
+  ];
+
+  if (f.kind === 'video') {
+    if (f.probe === 'probing' || f.probe === 'pending') parts.push(h('div', { class: 'hint', text: 'Читаю дорожки…' }));
+    else if (f.probe === 'error') parts.push(h('div', { class: 'errbox', text: f.probeErr }));
+    else {
+      const others = S.files.filter(x => x.kind === 'video' && x.probe === 'ok').length - 1;
+      parts.push(h('fieldset', { class: 'tracks' },
+        h('legend', { class: 'label', text: 'Дорожка субтитров' }),
+        f.streams.map(s => {
+          const ok = translatable(s), on = f.stream && f.stream.index === s.index;
+          return h('label', { class: 'track' + (on ? ' on' : '') + (ok ? '' : ' off') },
+            h('input', { type: 'radio', name: 'trk', checked: on, disabled: !ok || S.running,
+              onchange: () => chooseStream(f, s) }),
+            h('span', {}, h('strong', { text: s.language || 'und' }), ' · ' + (s.codec || '?') + (s.title ? ' · ' + s.title : '')),
+            h('span', { class: 'meta', text: ok ? '0:' + s.index : 'картинка — нельзя' }));
+        }),
+        others > 0 && h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: S.applyAll, onchange: e => { S.applyAll = e.target.checked; if (S.applyAll && f.stream) chooseStream(f, f.stream); } }),
+          'Такую же дорожку — во всех видео (' + others + ')')));
+    }
+  }
+
+  const outBox = h('div', {}, h('div', { class: 'label', text: 'Результат' }), h('div', { class: 'mono', id: 'out-name', text: '…' }));
+  if (ready(f)) parts.push(outBox);
+
+  if (f.job === 'failed' && f.msg) parts.push(h('div', {}, h('div', { class: 'label', text: 'Ошибка' }), h('div', { class: 'errbox', text: f.msg })));
+  else if (f.job === 'done') parts.push(h('div', { class: 'hint', text: '✓ Переведено.' }));
+
+  const resume = h('div', { class: 'hint', id: 'resume-info' });
+  if (f.kind === 'subtitle') parts.push(resume);
+  box.replaceChildren(...parts);
+
+  const lang = jobOptions().lang;
+  if (ready(f)) {
+    const key = [f.path, f.stream ? f.stream.index : '', lang].join('|');
+    const show = t => { if ($('out-name')) $('out-name').textContent = t; };
+    if (outCache.has(key)) show(outCache.get(key));
+    else {
+      const my = ++outReq;
+      api('/api/output-name', { path: f.path, lang, stream: f.kind === 'video' ? f.stream : null })
+        .then(r => {
+          const t = (r.extracted ? 'дорожка → ' + r.extracted + '\n' : '') + 'перевод → ' + r.output;
+          outCache.set(key, t); if (my === outReq) show(t);
+        })
+        .catch(() => { if (my === outReq) show('рядом с исходным файлом'); });
+    }
+  }
+  if (f.kind === 'subtitle' && !S.running && f.job !== 'done') {
+    const key = f.path + '|' + lang;
+    const show = r => { if ($('resume-info') && r.has_progress) $('resume-info').textContent = 'Есть незавершённый перевод (' + r.done + ' из ' + r.total + ') — продолжится с места остановки.'; };
+    if (resumeCache.has(key)) show(resumeCache.get(key));
+    else api('/api/check-resume', { srt_file: f.path, lang }).then(r => { resumeCache.set(key, r); show(r); }).catch(() => {});
+  }
+}
+const outCache = new Map(), resumeCache = new Map();
+
+// ── API key / settings ────────────────────────────────────────────────────────
+async function loadKey() {
+  try {
+    const d = await api('/api/key');
+    const dot = $('key-dot'), lbl = $('key-label'), info = $('key-info');
+    if (d.source === 'none') {
+      dot.className = 'dot err'; lbl.textContent = 'Нет ключа OpenAI';
+      info.textContent = 'Ключ не задан. Он сохранится в файле ~/.openai_key.';
+    } else {
+      dot.className = 'dot ok'; lbl.textContent = 'Ключ OpenAI ' + d.masked;
+      info.textContent = d.source === 'env'
+        ? 'Используется переменная окружения OPENAI_API_KEY (' + d.masked + ') — она важнее файла.'
+        : 'Сохранён в ~/.openai_key (' + d.masked + '). Введите новый, чтобы заменить.';
+    }
+    $('key-input').disabled = $('btn-key-save').disabled = d.source === 'env';
+    return d.source;
+  } catch (e) { $('key-label').textContent = 'Ключ: ошибка проверки'; }
+}
 async function saveKey() {
   const key = $('key-input').value.trim();
-  if (!key) { showKeyMsg('Please enter a key.', 'err'); return; }
+  const msg = $('key-msg');
+  if (!key) { msg.textContent = 'Введите ключ.'; return; }
   try {
-    const r = await fetch('/api/key', {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ key })
-    });
-    if (!r.ok) { showKeyMsg(await r.text(), 'err'); return; }
-    $('key-input').value = '';
-    cancelEditKey();
-    showKeyMsg('Key saved.', 'ok');
-    await loadKey();
-  } catch(e) { showKeyMsg(e.message, 'err'); }
+    await api('/api/key', { key });
+    $('key-input').value = ''; msg.textContent = 'Сохранено.';
+    loadKey();
+  } catch (e) { msg.textContent = e.message; }
 }
+function openSettings() { $('key-msg').textContent = ''; $('settings').showModal(); }
 
-function showKeyMsg(msg, type) {
-  const el = $('key-msg');
-  el.textContent = msg;
-  el.style.color = type === 'ok' ? 'var(--ok)' : 'var(--err)';
-  el.style.display = 'block';
-  setTimeout(() => { if (el.textContent === msg) el.style.display = 'none'; }, 4000);
-}
-
+// ── Wiring ────────────────────────────────────────────────────────────────────
+$('btn-add').onclick = addFiles;
+$('btn-add2').onclick = addFiles;
+$('btn-clear').onclick = clearQueue;
+$('btn-run').onclick = onRunClick;
+$('notice-x').onclick = hideNotice;
+$('btn-settings').onclick = openSettings;
+$('btn-dlg-close').onclick = () => { saveOptions(); $('settings').close(); };
+$('settings').addEventListener('close', saveOptions);
+$('btn-defaults').onclick = () => { for (const k of ['parallel', 'batch', 'fpar', 'rpm', 'temp']) $(OPT_FIELDS[k]).value = DEFAULTS[k]; saveOptions(); };
+$('btn-key-save').onclick = saveKey;
 $('key-input').addEventListener('keydown', e => { if (e.key === 'Enter') saveKey(); });
+$('btn-log').onclick = () => {
+  const open = $('drawer').classList.toggle('open');
+  $('btn-log').textContent = open ? 'Свернуть' : 'Развернуть';
+  if (open) $('log').scrollTop = $('log').scrollHeight;
+};
+let langTimer;
+for (const id of ['opt-lang', 'opt-model']) $(id).addEventListener('input', () => {
+  saveOptions(); clearTimeout(langTimer); langTimer = setTimeout(renderInspector, 300);
+});
+// Dropping a file would navigate the window away from the app; paths aren't available to the page anyway.
+for (const t of ['dragover', 'drop']) window.addEventListener(t, e => {
+  e.preventDefault();
+  if (t === 'drop') notice('Перетаскивание пока не поддерживается — нажмите «Добавить».', 'info');
+});
 
-loadKey();
+// A job may already be running (page reloaded): show it and wait for it to end.
+async function attachToRunningJob() {
+  try {
+    const { running } = await api('/api/status');
+    if (!running) return;
+    S.orphan = true; S.jobFiles = [];
+    const myId = ++S.jobId;
+    S.running = true; render();
+    notice('Идёт задача, запущенная до перезагрузки страницы. Её можно остановить; прогресс по файлам здесь не виден.', 'info');
+    waitForServer(myId);
+  } catch (_) {}
+}
+// Heartbeat: tells a window-less SubTool that the page is still open.
+setInterval(() => { fetch('/api/status').catch(() => {}); }, 30000);
+
+loadOptions();
+render();
+loadKey().then(src => { if (src === 'none') openSettings(); });
+attachToRunningJob();
 </script>
 </body>
 </html>
