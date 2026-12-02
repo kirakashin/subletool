@@ -39,7 +39,9 @@ func runWindow(url string) error {
 		return errNoWebView2
 	}
 	defer w.Destroy()
-	platform.SetDialogOwner(uintptr(w.Window())) // file dialogs become modal to this window
+	hwnd := uintptr(w.Window())
+	styleTitleBar(hwnd)
+	platform.SetDialogOwner(hwnd) // file dialogs become modal to this window
 	w.Navigate(url)
 	w.Run()
 	return nil
@@ -62,6 +64,35 @@ var (
 	procGetDpiForSystem       = user32.NewProc("GetDpiForSystem")
 	procSystemParametersInfoW = user32.NewProc("SystemParametersInfoW")
 )
+
+var procDwmSetWindowAttribute = syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
+
+// styleTitleBar makes the native title bar match the dark UI: dark mode (Windows 10 20H1+),
+// and on Windows 11 the exact toolbar colour for caption, text and border, so the
+// title bar reads as part of the app. Unsupported attributes are silently ignored.
+func styleTitleBar(hwnd uintptr) {
+	set := func(attr uintptr, v uint32) bool {
+		r, _, _ := procDwmSetWindowAttribute.Call(hwnd, attr, uintptr(unsafe.Pointer(&v)), 4)
+		return r == 0 // S_OK
+	}
+	const (
+		useImmersiveDarkMode    = 20
+		useImmersiveDarkModeOld = 19 // Windows 10 before 20H1
+		borderColor             = 34
+		captionColor            = 35
+		textColor               = 36
+	)
+	if procDwmSetWindowAttribute.Find() != nil {
+		return
+	}
+	if !set(useImmersiveDarkMode, 1) {
+		set(useImmersiveDarkModeOld, 1)
+	}
+	bgr := func(rgb uint32) uint32 { return rgb>>16&0xFF | rgb&0xFF00 | (rgb&0xFF)<<16 } // COLORREF is 0x00BBGGRR
+	set(captionColor, bgr(0x1B1E20)) // = --panel, the toolbar colour
+	set(textColor, bgr(0xE8EAEB))
+	set(borderColor, bgr(0x26292C))
+}
 
 // Preferred window size in logical (100%-scale) pixels.
 const prefWidth, prefHeight = 1100, 920
