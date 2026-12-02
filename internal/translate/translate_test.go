@@ -38,12 +38,45 @@ func fakeAPI(t *testing.T, bad func(chunk string) bool) (calls *atomic.Int32) {
 	})
 }
 
+// upperChunk answers a (pseudo-SRT, see fakeServer) chunk in the JSON protocol,
+// upper-casing the text; wrapped in a code fence to exercise normalizeModelText.
 func upperChunk(chunk string) string {
 	blocks, _ := subs.ParseSRT(chunk)
-	for i := range blocks {
-		blocks[i].Text = strings.ToUpper(blocks[i].Text)
+	p := linesPayload{Lines: make([]line, len(blocks))}
+	for i, b := range blocks {
+		id, _ := strconv.Atoi(b.Number)
+		p.Lines[i] = line{ID: id, Text: strings.ToUpper(b.Text)}
 	}
-	return "```srt\n" + subs.JoinSRT(blocks) + "```"
+	data, _ := json.Marshal(p)
+	return "```json\n" + string(data) + "\n```"
+}
+
+// glossaryReply answers glossary requests in tests; replace it to test glossary failures.
+var glossaryReply = func(w http.ResponseWriter) {
+	writeChoice(w, `{"summary":"test","characters":[],"terms":[],"style":""}`, "stop")
+}
+
+type fakeRequest struct {
+	Messages        []message `json:"messages"`
+	ReasoningEffort string    `json:"reasoning_effort"`
+	ResponseFormat  struct {
+		JSONSchema struct {
+			Name string `json:"name"`
+		} `json:"json_schema"`
+	} `json:"response_format"`
+}
+
+// pseudoSRT renders the "lines" of a translation request as SRT-like text (id as the number,
+// a dummy timestamp), so tests can keep matching on "line 07" and counting "-->" per line.
+// Context lines are deliberately left out.
+func pseudoSRT(userContent string) string {
+	var p linesPayload
+	json.Unmarshal([]byte(userContent), &p)
+	parts := make([]string, len(p.Lines))
+	for i, l := range p.Lines {
+		parts[i] = fmt.Sprintf("%d\n00:00:00,000 --> 00:00:00,000\n%s", l.ID, l.Text)
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 func writeChoice(w http.ResponseWriter, content, finish string) {
@@ -57,18 +90,23 @@ func writeAPIError(w http.ResponseWriter, status int, code string) {
 	json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": "boom " + code, "code": code}})
 }
 
-// fakeServer runs handle(w, chunk, callNumber) for every request.
+// fakeServer runs handle(w, chunk, callNumber) for every translation request; chunk is the
+// request's lines as pseudo-SRT. Glossary requests are answered by glossaryReply and not counted.
 func fakeServer(t *testing.T, handle func(w http.ResponseWriter, chunk string, n int)) (calls *atomic.Int32) {
 	t.Helper()
 	calls = new(atomic.Int32)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n := int(calls.Add(1))
-		var req apiRequest
+		var req fakeRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Errorf("bad request: %v", err)
 			return
 		}
-		handle(w, req.Messages[1].Content, n)
+		if req.ResponseFormat.JSONSchema.Name == "glossary" {
+			glossaryReply(w)
+			return
+		}
+		n := int(calls.Add(1))
+		handle(w, pseudoSRT(req.Messages[1].Content), n)
 	}))
 	t.Cleanup(srv.Close)
 	old := apiURL

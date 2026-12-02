@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -65,9 +66,18 @@ type message struct {
 }
 
 type apiRequest struct {
-	Model       string    `json:"model"`
-	Messages    []message `json:"messages"`
-	Temperature *float64  `json:"temperature,omitempty"`
+	Model           string    `json:"model"`
+	Messages        []message `json:"messages"`
+	Temperature     *float64  `json:"temperature,omitempty"`
+	ReasoningEffort string    `json:"reasoning_effort,omitempty"`
+	ResponseFormat  any       `json:"response_format,omitempty"`
+}
+
+// chatRequest is what a caller wants; callOpenAI adds model, temperature and reasoning effort.
+type chatRequest struct {
+	Messages []message
+	Format   any  // response_format (strict JSON schema)
+	Glossary bool // glossary pass: allow a little more reasoning
 }
 
 type apiErrorBody struct {
@@ -84,7 +94,40 @@ type apiResponse struct {
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
+	Usage *struct {
+		PromptTokens     int64 `json:"prompt_tokens"`
+		CompletionTokens int64 `json:"completion_tokens"`
+		PromptDetails    struct {
+			CachedTokens int64 `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+		CompletionDetails struct {
+			ReasoningTokens int64 `json:"reasoning_tokens"`
+		} `json:"completion_tokens_details"`
+	} `json:"usage"`
 	Error *apiErrorBody `json:"error"`
+}
+
+// Stats accumulates API usage over a job; safe for concurrent use. A nil *Stats ignores updates.
+type Stats struct {
+	Requests, Prompt, Cached, Completion, Reasoning atomic.Int64
+}
+
+func (s *Stats) add(r *apiResponse) {
+	if s == nil {
+		return
+	}
+	s.Requests.Add(1)
+	if u := r.Usage; u != nil {
+		s.Prompt.Add(u.PromptTokens)
+		s.Cached.Add(u.PromptDetails.CachedTokens)
+		s.Completion.Add(u.CompletionTokens)
+		s.Reasoning.Add(u.CompletionDetails.ReasoningTokens)
+	}
+}
+
+func (s *Stats) String() string {
+	return fmt.Sprintf("%d requests · input %d tokens (cached %d) · output %d tokens (reasoning %d)",
+		s.Requests.Load(), s.Prompt.Load(), s.Cached.Load(), s.Completion.Load(), s.Reasoning.Load())
 }
 
 func (b *apiErrorBody) code() string {
@@ -117,34 +160,35 @@ func newAPIError(status int, header http.Header, body []byte) *APIError {
 	return e
 }
 
-func systemPrompt(lang string) string {
-	return fmt.Sprintf(
-		"You are a subtitle translator.\n"+
-			"Translate subtitles to natural %s.\n"+
-			"Keep subtitle numbers unchanged.\n"+
-			"Keep timestamps unchanged.\n"+
-			"Translate only subtitle text.\n"+
-			"Preserve line breaks inside each subtitle block when possible.\n"+
-			"Do not add comments, explanations, markdown, or code fences.\n"+
-			"Do not omit jokes, slang, profanity, or interjections.\n"+
-			"Output valid SRT only.",
-		lang,
-	)
+// callOpenAI sends one chat request and returns the model's message content.
+// Failures are *APIError (HTTP errors), errBadOutput (unusable answer) or transport errors.
+// A reasoning effort the model rejects is stepped down and retried (and remembered).
+func callOpenAI(ctx context.Context, rl *RateLimiter, opts Options, cr chatRequest) (string, error) {
+	effort := effortFor(opts.Model, cr.Glossary)
+	for {
+		content, err := callOnce(ctx, rl, opts, cr, effort)
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusBadRequest && strings.Contains(apiErr.Message, "reasoning_effort") {
+			if next, ok := stepDown(effort); ok {
+				effortOverride.Store(opts.Model, next)
+				effort = next
+				continue
+			}
+		}
+		return content, err
+	}
 }
 
-// callOpenAI sends one SRT chunk for translation and returns the model's SRT text.
-// Failures are *APIError (HTTP errors), errBadOutput (unusable answer) or transport errors.
-func callOpenAI(ctx context.Context, rl *RateLimiter, opts Options, chunkText string) (string, error) {
+func callOnce(ctx context.Context, rl *RateLimiter, opts Options, cr chatRequest, effort string) (string, error) {
 	if err := rl.Acquire(ctx); err != nil {
 		return "", err
 	}
 	body, err := json.Marshal(apiRequest{
-		Model: opts.Model,
-		Messages: []message{
-			{Role: "developer", Content: systemPrompt(opts.Lang)},
-			{Role: "user", Content: chunkText},
-		},
-		Temperature: opts.Temperature,
+		Model:           opts.Model,
+		Messages:        cr.Messages,
+		Temperature:     opts.Temperature,
+		ReasoningEffort: effort,
+		ResponseFormat:  cr.Format,
 	})
 	if err != nil {
 		return "", err
@@ -173,6 +217,7 @@ func callOpenAI(ctx context.Context, rl *RateLimiter, opts Options, chunkText st
 	if err := json.Unmarshal(raw, &apiResp); err != nil {
 		return "", fmt.Errorf("parse response (HTTP 200): %w", err)
 	}
+	opts.Stats.add(&apiResp) // billed even if the answer turns out unusable
 	if apiResp.Error != nil {
 		return "", &APIError{Status: resp.StatusCode, Code: apiResp.Error.code(), Message: apiResp.Error.Message}
 	}
@@ -190,7 +235,7 @@ func callOpenAI(ctx context.Context, rl *RateLimiter, opts Options, chunkText st
 }
 
 var (
-	reFenceStart = regexp.MustCompile("(?s)^```(?:srt|text)?\\s*")
+	reFenceStart = regexp.MustCompile("(?s)^```(?:srt|text|json)?\\s*")
 	reFenceEnd   = regexp.MustCompile("(?s)\\s*```\\s*$")
 )
 

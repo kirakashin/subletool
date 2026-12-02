@@ -81,9 +81,18 @@ which `WindowOptions.IconId` relies on).
 
 - Blocks are batched (`batch_size`), batches run in parallel (`parallel`), files in parallel (`file_parallel`);
   one shared `RateLimiter` (RPM) covers all of them. HTTP 429 waits for `Retry-After` and isn't counted as a failure.
-- Each chunk: 2 attempts, then split in half recursively down to single blocks.
-- Validation: same block count, numbers and timestamps as the source.
-- `gpt-5*` models: `temperature` is omitted from the request.
+- Exchange format (internal/translate/prompt.go): the model never sees SRT. Each request = developer prompt
+  (rules + title from the file name + glossary JSON; identical for every batch of a file → prompt cache) and a user
+  message `{"context":[…6 preceding source lines…],"lines":[{"id","text"}]}`; the answer is forced by a strict
+  json_schema to `{"lines":[{"id","text"}]}`. Numbers/timestamps are re-attached locally (~half the tokens of SRT).
+- `parseLines` validates ids/order/non-empty, cleans whitespace and `fixDashes` restores dialogue dashes to match the source.
+- Glossary pass (`buildGlossary`): one request over the whole file before batching → characters (gender, spelling,
+  forms of address), recurring terms, style. Saved in the progress file and reused on resume. Non-fatal on bad output.
+- Reasoning effort: reasoning models get `none` (gpt-5.1+/gpt-6) or `low` (gpt-5, o-series, glossary pass); a value the
+  API rejects is stepped down and remembered per model (`effortOverride`). Temperature only for gpt-4*/gpt-3.5*.
+- Each chunk: 3 attempts, then split in half recursively (only for unusable model output, not for HTTP errors).
+- `Options.Stats` collects token usage (input/cached/output/reasoning); logged at the end of a file.
+- Live benchmark against the real API: `internal/translate/live_test.go` (build tag `live`, costs money).
 - Resume: `{file}.progress.json` (v2) stores translations per source block, keyed by a fingerprint of the source
   blocks + target language; only untranslated blocks are sent on rerun; deleted on success. Writes are atomic.
 - API errors are `*translate.APIError`; 400/401/403/404 and `insufficient_quota` are fatal, 5xx retried with backoff.

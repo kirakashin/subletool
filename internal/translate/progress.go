@@ -22,6 +22,7 @@ type progressFile struct {
 	Fingerprint string                `json:"fingerprint"`
 	Total       int                   `json:"total"` // blocks that need translating
 	Blocks      map[string]subs.Block `json:"blocks"`
+	Glossary    string                `json:"glossary,omitempty"` // reused on resume so names stay consistent
 }
 
 func progressPath(srcFile string) string { return srcFile + ".progress.json" }
@@ -42,25 +43,25 @@ func fingerprint(src []subs.Block, lang string) string {
 // needsTranslation: blocks without text are copied to the output unchanged.
 func needsTranslation(b subs.Block) bool { return strings.TrimSpace(b.Text) != "" }
 
-// loadProgress returns the saved translations that still fit src, keyed by block index.
-// warning explains why saved work was (partly) discarded; it is empty when nothing was.
-func loadProgress(srcFile string, src []subs.Block, lang string) (map[int]subs.Block, string) {
+// loadProgress returns the saved translations that still fit src, keyed by block index,
+// and the saved glossary. warning explains why saved work was (partly) discarded.
+func loadProgress(srcFile string, src []subs.Block, lang string) (done map[int]subs.Block, glossary, warning string) {
 	data, err := os.ReadFile(progressPath(srcFile))
 	if os.IsNotExist(err) {
-		return nil, ""
+		return nil, "", ""
 	}
 	if err != nil {
-		return nil, fmt.Sprintf("Progress file unreadable (%v) — starting fresh", err)
+		return nil, "", fmt.Sprintf("Progress file unreadable (%v) — starting fresh", err)
 	}
 	var pf progressFile
 	if err := json.Unmarshal(data, &pf); err != nil {
-		return nil, fmt.Sprintf("Progress file corrupt (%v) — starting fresh", err)
+		return nil, "", fmt.Sprintf("Progress file corrupt (%v) — starting fresh", err)
 	}
 	if pf.Version != progressVersion {
-		return nil, "Progress file is from another version — starting fresh"
+		return nil, "", "Progress file is from another version — starting fresh"
 	}
 	if pf.Fingerprint != fingerprint(src, lang) {
-		return nil, "Source file or target language changed since the saved progress — starting fresh"
+		return nil, "", "Source file or target language changed since the saved progress — starting fresh"
 	}
 	restored := make(map[int]subs.Block, len(pf.Blocks))
 	dropped := 0
@@ -74,13 +75,13 @@ func loadProgress(srcFile string, src []subs.Block, lang string) (map[int]subs.B
 		restored[i] = b
 	}
 	if dropped > 0 {
-		return restored, fmt.Sprintf("%d saved blocks did not match the source and were dropped", dropped)
+		return restored, pf.Glossary, fmt.Sprintf("%d saved blocks did not match the source and were dropped", dropped)
 	}
-	return restored, ""
+	return restored, pf.Glossary, ""
 }
 
-func saveProgress(srcFile, fp string, total int, done map[int]subs.Block) error {
-	pf := progressFile{Version: progressVersion, Fingerprint: fp, Total: total, Blocks: make(map[string]subs.Block, len(done))}
+func saveProgress(srcFile, fp string, total int, done map[int]subs.Block, glossary string) error {
+	pf := progressFile{Version: progressVersion, Fingerprint: fp, Total: total, Blocks: make(map[string]subs.Block, len(done)), Glossary: glossary}
 	for i, b := range done {
 		pf.Blocks[strconv.Itoa(i)] = b
 	}
@@ -126,7 +127,7 @@ func ResumeState(srcFile, lang string) (done, total int) {
 	if err != nil {
 		return 0, 0
 	}
-	restored, _ := loadProgress(srcFile, blocks, lang)
+	restored, _, _ := loadProgress(srcFile, blocks, lang)
 	if len(restored) == 0 {
 		return 0, 0
 	}

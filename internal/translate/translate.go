@@ -26,6 +26,7 @@ type Options struct {
 	BatchSize   int      // blocks per request
 	Temperature *float64 // nil = omit from request (models that reject it)
 	RPM         int      // requests per minute across the whole job; 0 = unlimited
+	Stats       *Stats   // optional: token usage is added here
 }
 
 const (
@@ -92,10 +93,12 @@ type item struct {
 
 // engine translates chunks and hands every successful piece to store.
 type engine struct {
-	log   events.Sink
-	rl    *RateLimiter
-	opts  Options
-	store func(items []item, out []subs.Block)
+	log    events.Sink
+	rl     *RateLimiter
+	opts   Options
+	src    []subs.Block // the whole source, for context lines
+	system string       // per-file developer prompt (rules, title, glossary)
+	store  func(items []item, out []subs.Block)
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -118,21 +121,16 @@ func backoff(n int) time.Duration {
 	return d/2 + rand.N(d/2+1)
 }
 
-// attempt makes one request and returns the parsed, validated translation of blocks.
-func (e *engine) attempt(ctx context.Context, blocks []subs.Block) ([]subs.Block, error) {
-	raw, err := callOpenAI(ctx, e.rl, e.opts, subs.JoinSRT(blocks))
+// attempt makes one request and returns the parsed, validated translation of items.
+func (e *engine) attempt(ctx context.Context, items []item) ([]subs.Block, error) {
+	content, err := callOpenAI(ctx, e.rl, e.opts, chatRequest{
+		Messages: batchMessages(e.src, items, e.system),
+		Format:   linesFormat,
+	})
 	if err != nil {
 		return nil, err
 	}
-	out, err := subs.ParseSRT(raw)
-	if err == nil {
-		err = subs.Validate(blocks, out)
-	}
-	for i := 0; err == nil && i < len(out); i++ {
-		if strings.TrimSpace(out[i].Text) == "" {
-			err = fmt.Errorf("block %s came back empty", out[i].Number)
-		}
-	}
+	out, err := parseLines(content, items)
 	if err != nil {
 		return nil, fmt.Errorf("%v: %w", err, errBadOutput)
 	}
@@ -143,17 +141,13 @@ func (e *engine) attempt(ctx context.Context, blocks []subs.Block) ([]subs.Block
 // the chunk is split in half recursively. Every piece that succeeds is stored at once,
 // so a failing half does not lose the other. Fatal API errors and cancellation return at once.
 func (e *engine) translateChunk(ctx context.Context, items []item, label string) error {
-	blocks := make([]subs.Block, len(items))
-	for k, it := range items {
-		blocks[k] = it.b
-	}
 	var lastErr error
 	rateWaits := 0
 	for failures := 0; failures < attemptsPerChunk; {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		out, err := e.attempt(ctx, blocks)
+		out, err := e.attempt(ctx, items)
 		if err == nil {
 			e.store(items, out)
 			return nil
@@ -223,6 +217,9 @@ func samePath(a, b string) bool {
 // run resumes where it stopped. Returns the output path.
 // A fatal API error (see ErrFatal) stops the file at once and is returned wrapped.
 func File(ctx context.Context, log events.Sink, rl *RateLimiter, srcFile string, opts Options) (string, error) {
+	if opts.Stats == nil {
+		opts.Stats = &Stats{} // per-file usage, logged at the end
+	}
 	raw, err := os.ReadFile(srcFile)
 	if err != nil {
 		return "", fmt.Errorf("read file: %w", err)
@@ -243,7 +240,7 @@ func File(ctx context.Context, log events.Sink, rl *RateLimiter, srcFile string,
 	}
 
 	fp := fingerprint(blocks, opts.Lang)
-	done, warn := loadProgress(srcFile, blocks, opts.Lang)
+	done, glossary, warn := loadProgress(srcFile, blocks, opts.Lang)
 	if warn != "" {
 		log.Warn(warn)
 	}
@@ -282,6 +279,24 @@ func File(ctx context.Context, log events.Sink, rl *RateLimiter, srcFile string,
 	}
 	log.Progress(pct())
 
+	// Glossary pass: one request over the whole file so that parallel batches agree on names,
+	// genders and forms of address. Reused from the progress file when resuming.
+	title := titleFromPath(srcFile)
+	if glossary == "" && len(pending) > 0 {
+		log.Log("Building glossary (names, terms, forms of address)…")
+		g, err := buildGlossary(ctx, rl, opts, title, blocks)
+		switch {
+		case err == nil:
+			glossary = g
+		case errors.Is(err, ErrFatal):
+			return "", fmt.Errorf("glossary: %w", err)
+		case ctx.Err() != nil:
+			return "", fmt.Errorf("cancelled")
+		default:
+			log.Warn(fmt.Sprintf("Glossary failed (%v) — translating without it", err))
+		}
+	}
+
 	fctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
@@ -289,14 +304,14 @@ func File(ctx context.Context, log events.Sink, rl *RateLimiter, srcFile string,
 		errs     []string
 		fatalErr error
 	)
-	e := &engine{log: log, rl: rl, opts: opts}
+	e := &engine{log: log, rl: rl, opts: opts, src: blocks, system: translatePrompt(opts.Lang, title, glossary)}
 	e.store = func(items []item, out []subs.Block) {
 		mu.Lock()
 		defer mu.Unlock()
 		for k, it := range items {
 			done[it.i] = out[k]
 		}
-		if err := saveProgress(srcFile, fp, total, done); err != nil {
+		if err := saveProgress(srcFile, fp, total, done, glossary); err != nil {
 			log.Warn(fmt.Sprintf("Warning: save progress: %v", err))
 		}
 		log.Progress(pct())
@@ -380,6 +395,9 @@ feed:
 	}
 	deleteProgress(srcFile)
 	log.Progress(100)
+	if opts.Stats != nil {
+		log.Log("Usage: " + opts.Stats.String())
+	}
 	log.Done("Translation complete → " + outPath)
 	return outPath, nil
 }
