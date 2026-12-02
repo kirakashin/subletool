@@ -95,12 +95,13 @@ func (s *Server) handleCheckResume(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		SRTFile string `json:"srt_file"`
+		Lang    string `json:"lang"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		http.Error(w, "bad JSON", http.StatusBadRequest)
 		return
 	}
-	done, total := translate.ResumeState(req.SRTFile)
+	done, total := translate.ResumeState(req.SRTFile, req.Lang)
 	if done == 0 {
 		writeJSON(w, map[string]any{"has_progress": false})
 		return
@@ -212,7 +213,11 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 		if key == "" {
 			return fmt.Errorf("OpenAI API key not found — set OPENAI_API_KEY or create ~/.openai_key")
 		}
-		opts := translate.NewOptions(key, req.Model, req.Lang, req.Parallel, req.BatchSize, req.Temperature, req.RPM)
+		var temp *float64 // 0 from the UI means "default"
+		if req.Temperature != 0 {
+			temp = &req.Temperature
+		}
+		opts := translate.NewOptions(key, req.Model, req.Lang, req.Parallel, req.BatchSize, temp, req.RPM)
 		rl := translate.NewRateLimiter(opts.RPM)
 		defer rl.Stop()
 

@@ -4,79 +4,94 @@ package subs
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
-// Block is one SRT cue.
+// Block is one SRT cue. Text is empty for a cue that has a number and timestamp only.
 type Block struct {
-	Number string
-	Time   string
-	Text   string
+	Number string `json:"number"`
+	Time   string `json:"time"`
+	Text   string `json:"text"`
 }
-
-var reBlankLines = regexp.MustCompile(`\n{2,}`)
 
 func normalizeNewlines(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	return strings.ReplaceAll(s, "\r", "\n")
 }
 
-// ParseSRT splits SRT content into blocks. Line endings are normalised to \n.
-func ParseSRT(content string) ([]Block, error) {
-	parts := reBlankLines.Split(strings.TrimSpace(normalizeNewlines(content)), -1)
-	var blocks []Block
-	for _, part := range parts {
-		part = strings.TrimSpace(part)
-		if part == "" {
+// splitGroups splits text into groups of consecutive non-blank lines.
+// A line containing only whitespace counts as a separator.
+func splitGroups(content string) [][]string {
+	var groups [][]string
+	var cur []string
+	for _, l := range strings.Split(normalizeNewlines(content), "\n") {
+		if strings.TrimSpace(l) == "" {
+			if cur != nil {
+				groups = append(groups, cur)
+				cur = nil
+			}
 			continue
 		}
-		lines := strings.Split(part, "\n")
-		if len(lines) < 3 {
-			return nil, fmt.Errorf("invalid SRT block (too few lines): %q", part)
+		cur = append(cur, l)
+	}
+	if cur != nil {
+		groups = append(groups, cur)
+	}
+	return groups
+}
+
+// ParseSRT splits SRT content into blocks. Line endings are normalised to \n.
+// A block with a number and timestamp but no text is kept with empty Text.
+func ParseSRT(content string) ([]Block, error) {
+	var blocks []Block
+	for _, lines := range splitGroups(content) {
+		if len(lines) < 2 || !strings.Contains(lines[1], "-->") {
+			return nil, fmt.Errorf("invalid SRT block: %q", strings.Join(lines, "\n"))
 		}
 		blocks = append(blocks, Block{
 			Number: strings.TrimSpace(lines[0]),
 			Time:   strings.TrimSpace(lines[1]),
-			Text:   strings.TrimRight(strings.Join(lines[2:], "\n"), "\n"),
+			Text:   strings.TrimRight(strings.Join(lines[2:], "\n"), " \t"),
 		})
 	}
 	return blocks, nil
 }
 
-// JoinSRT renders blocks as SRT with \r\n line endings and a trailing newline.
+// JoinSRT renders blocks as SRT with uniform \r\n line endings and a trailing newline.
 func JoinSRT(blocks []Block) string {
 	parts := make([]string, len(blocks))
 	for i, b := range blocks {
-		parts[i] = b.Number + "\r\n" + b.Time + "\r\n" + b.Text
+		parts[i] = b.Number + "\r\n" + b.Time
+		if b.Text != "" {
+			parts[i] += "\r\n" + strings.ReplaceAll(b.Text, "\n", "\r\n")
+		}
 	}
 	return strings.Join(parts, "\r\n\r\n") + "\r\n"
 }
 
-// Parse picks the parser by file extension: .vtt, .ass/.ssa, anything else as SRT.
-// A leading UTF-8 BOM is stripped.
-func Parse(path string, content []byte) ([]Block, error) {
-	s := strings.TrimPrefix(string(content), "\xEF\xBB\xBF")
+// Parse decodes content (UTF-8, UTF-16 with BOM, or legacy 8-bit; see Decode) and picks
+// the parser by file extension: .vtt, .ass/.ssa, anything else as SRT.
+// warning is non-empty when the text had to be re-encoded by guesswork.
+func Parse(path string, content []byte) (blocks []Block, warning string, err error) {
+	s, warning := Decode(content)
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".vtt":
-		b, err := ParseVTT(s)
+		blocks, err = ParseVTT(s)
 		if err != nil {
-			return nil, fmt.Errorf("parse VTT: %w", err)
+			err = fmt.Errorf("parse VTT: %w", err)
 		}
-		return b, nil
 	case ".ass", ".ssa":
-		b, err := ParseASS(s)
+		blocks, err = ParseASS(s)
 		if err != nil {
-			return nil, fmt.Errorf("parse ASS: %w", err)
+			err = fmt.Errorf("parse ASS: %w", err)
 		}
-		return b, nil
 	default:
-		b, err := ParseSRT(s)
+		blocks, err = ParseSRT(s)
 		if err != nil {
-			return nil, fmt.Errorf("parse SRT: %w", err)
+			err = fmt.Errorf("parse SRT: %w", err)
 		}
-		return b, nil
 	}
+	return blocks, warning, err
 }
 
 // Validate checks that a translation kept block count, numbers and timestamps.

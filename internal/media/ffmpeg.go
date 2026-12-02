@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kirakashin/subtool/internal/events"
 	"github.com/kirakashin/subtool/internal/platform"
@@ -19,11 +21,12 @@ import (
 
 // Stream is one subtitle stream of a video file.
 type Stream struct {
-	Index      int    `json:"index"`       // ffmpeg stream index (0:N)
-	SelectionN int    `json:"selection_n"` // 1-based position among subtitle streams
-	Codec      string `json:"codec"`
-	Language   string `json:"language"`
-	Title      string `json:"title"`
+	Index        int    `json:"index"`       // ffmpeg stream index (0:N)
+	SelectionN   int    `json:"selection_n"` // 1-based position among subtitle streams
+	Codec        string `json:"codec"`
+	Language     string `json:"language"`
+	Title        string `json:"title"`
+	Translatable bool   `json:"translatable"` // false for bitmap subtitles (PGS, VobSub, …)
 }
 
 // lookTool returns an error with install instructions when name is not in PATH.
@@ -85,7 +88,7 @@ func Probe(ctx context.Context, videoFile string) ([]Stream, error) {
 		if lang == "" {
 			lang = "und"
 		}
-		streams[i] = Stream{Index: s.Index, SelectionN: i + 1, Codec: s.CodecName, Language: lang, Title: s.Tags.Title}
+		streams[i] = Stream{Index: s.Index, SelectionN: i + 1, Codec: s.CodecName, Language: lang, Title: s.Tags.Title, Translatable: translatable(s.CodecName)}
 	}
 	return streams, nil
 }
@@ -145,7 +148,12 @@ func OutputPath(videoFile string, s Stream) string {
 	return filepath.Join(filepath.Dir(videoFile), base+"."+strings.Join(parts, ".")+extension(s.Codec))
 }
 
+// stderrTailLines is how many of ffmpeg's last stderr lines go into an error message.
+const stderrTailLines = 20
+
 // Extract writes stream s of videoFile next to it and returns the output path.
+// On failure or cancellation the partial output file is removed; the error carries
+// the tail of ffmpeg's stderr.
 func Extract(ctx context.Context, log events.Sink, videoFile string, s Stream) (string, error) {
 	if err := lookTool("ffmpeg"); err != nil {
 		return "", err
@@ -153,26 +161,43 @@ func Extract(ctx context.Context, log events.Sink, videoFile string, s Stream) (
 	outPath := OutputPath(videoFile, s)
 	log.Log(fmt.Sprintf("Extracting stream 0:%d (%s / %s) → %s", s.Index, s.Codec, s.Language, outPath))
 
-	args := []string{"-y", "-i", videoFile, "-map", fmt.Sprintf("0:%d", s.Index)}
+	args := []string{"-nostdin", "-hide_banner", "-y", "-i", videoFile, "-map", fmt.Sprintf("0:%d", s.Index)}
 	args = append(args, codecArgs(s.Codec)...)
 	args = append(args, outPath)
 
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
 	platform.HideConsole(cmd)
-	cmd.Stderr = &errorLineWriter{log: log}
+	cmd.WaitDelay = 5 * time.Second
+	stderr := &errorLineWriter{log: log}
+	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
+		_ = os.Remove(outPath)
 		if ctx.Err() != nil {
 			return "", ctx.Err()
+		}
+		if tail := stderr.tail(); tail != "" {
+			return "", fmt.Errorf("ffmpeg failed: %w\n%s", err, tail)
 		}
 		return "", fmt.Errorf("ffmpeg failed: %w", err)
 	}
 	return outPath, nil
 }
 
-// errorLineWriter forwards ffmpeg stderr lines that look like errors as warnings.
+// errorLineWriter forwards ffmpeg stderr lines that look like errors as warnings
+// and remembers the last stderrTailLines lines.
 type errorLineWriter struct {
-	log events.Sink
-	buf strings.Builder
+	log   events.Sink
+	buf   strings.Builder
+	lines []string
+}
+
+func (w *errorLineWriter) tail() string {
+	rest := strings.TrimSpace(w.buf.String()) // last line may lack a newline
+	lines := w.lines
+	if rest != "" {
+		lines = append(lines[:len(lines):len(lines)], rest)
+	}
+	return strings.Join(lines[max(0, len(lines)-stderrTailLines):], "\n")
 }
 
 func (w *errorLineWriter) Write(p []byte) (int, error) {
@@ -184,6 +209,10 @@ func (w *errorLineWriter) Write(p []byte) (int, error) {
 			break
 		}
 		line := strings.TrimRight(s[:i], "\r")
+		w.lines = append(w.lines, line)
+		if len(w.lines) > 2*stderrTailLines {
+			w.lines = w.lines[len(w.lines)-stderrTailLines:]
+		}
 		lower := strings.ToLower(line)
 		if strings.Contains(lower, "error") || strings.Contains(lower, "invalid") || strings.Contains(lower, "failed") {
 			w.log.Warn("[ffmpeg] " + line)
@@ -193,4 +222,13 @@ func (w *errorLineWriter) Write(p []byte) (int, error) {
 	w.buf.Reset()
 	w.buf.WriteString(s)
 	return len(p), nil
+}
+
+// translatable reports whether a codec carries text; bitmap subtitles cannot be translated.
+func translatable(codec string) bool {
+	switch strings.ToLower(codec) {
+	case "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub":
+		return false
+	}
+	return true
 }

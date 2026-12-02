@@ -1,6 +1,10 @@
 package media
 
 import (
+	"fmt"
+	"strings"
+
+	"github.com/kirakashin/subtool/internal/events"
 	"path/filepath"
 	"testing"
 )
@@ -34,5 +38,32 @@ func TestOutputPath(t *testing.T) {
 		if got := OutputPath(video, c.s); got != filepath.Join(dir, c.want) {
 			t.Errorf("OutputPath(%+v) = %q, want %q", c.s, filepath.Base(got), c.want)
 		}
+	}
+}
+
+func TestTranslatable(t *testing.T) {
+	for codec, want := range map[string]bool{
+		"subrip": true, "ass": true, "webvtt": true, "mov_text": true, "": true,
+		"hdmv_pgs_subtitle": false, "dvd_subtitle": false, "dvb_subtitle": false, "XSUB": false,
+	} {
+		if got := translatable(codec); got != want {
+			t.Errorf("translatable(%q) = %v, want %v", codec, got, want)
+		}
+	}
+}
+
+func TestErrorLineWriterTail(t *testing.T) {
+	var warns []string
+	w := &errorLineWriter{log: func(e events.Event) { warns = append(warns, e.Message) }}
+	for i := 1; i <= 50; i++ {
+		fmt.Fprintf(w, "line %d\r\n", i)
+	}
+	fmt.Fprint(w, "Invalid data found") // no trailing newline
+	lines := strings.Split(w.tail(), "\n")
+	if len(lines) != stderrTailLines || lines[0] != "line 32" || lines[len(lines)-1] != "Invalid data found" {
+		t.Errorf("tail = %q", lines)
+	}
+	if len(warns) != 0 {
+		t.Errorf("unexpected warnings %q", warns)
 	}
 }

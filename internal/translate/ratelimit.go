@@ -2,11 +2,13 @@ package translate
 
 import (
 	"context"
+	"sync"
 	"time"
 )
 
 // RateLimiter is a token bucket shared by every request of a job. Zero RPM means unlimited.
 type RateLimiter struct {
+	once sync.Once
 	ch   chan struct{}
 	stop chan struct{}
 }
@@ -53,9 +55,9 @@ func (rl *RateLimiter) Acquire(ctx context.Context) error {
 	}
 }
 
-// Stop ends the refill goroutine. Safe to call on an unlimited limiter.
+// Stop ends the refill goroutine. Safe to call more than once and on an unlimited limiter.
 func (rl *RateLimiter) Stop() {
 	if rl != nil && rl.stop != nil {
-		close(rl.stop)
+		rl.once.Do(func() { close(rl.stop) })
 	}
 }
