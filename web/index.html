@@ -37,6 +37,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .sep{width:1px;height:20px;background:var(--line2);margin:0 4px}
 .field-inline{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
 .field-inline input{height:32px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;width:150px}
+.field-inline select{height:32px;padding:0 6px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;min-width:160px}
 .spacer{flex:1}
 .chip{height:24px;padding:0 9px;border-radius:4px;background:var(--accent-soft);color:var(--accent-text);font-size:12px;display:inline-flex;align-items:center}
 
@@ -138,7 +139,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   <button class="btn ghost" id="btn-clear">Очистить</button>
   <span class="sep" aria-hidden="true"></span>
   <label class="field-inline">Язык <input id="opt-lang" list="langs" autocomplete="off" spellcheck="false"></label>
-  <label class="field-inline">Модель <input id="opt-model" list="models" autocomplete="off" spellcheck="false"></label>
+  <label class="field-inline">Модель <select id="opt-model"></select></label>
   <span class="spacer"></span>
   <span class="chip" id="mode-chip" hidden></span>
   <button class="btn primary" id="btn-run"></button>
@@ -148,9 +149,6 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   <option value="Немецкий"></option><option value="Французский"></option><option value="Испанский"></option>
   <option value="Итальянский"></option><option value="Португальский"></option><option value="Польский"></option>
   <option value="Японский"></option><option value="Корейский"></option><option value="Китайский"></option>
-</datalist>
-<datalist id="models">
-  <option value="gpt-5.6-luna"></option><option value="gpt-5-mini"></option><option value="gpt-4.1-mini"></option><option value="gpt-4o-mini"></option>
 </datalist>
 
 <div id="notice" role="alert"><span id="notice-text"></span><button id="notice-x" aria-label="Скрыть">✕</button></div>
@@ -263,16 +261,50 @@ function prettyName(name) {
 }
 
 // ── Options (persisted) ───────────────────────────────────────────────────────
-const DEFAULTS = { lang: 'Русский', model: 'gpt-5.6-luna', parallel: 16, batch: 80, fpar: 3, rpm: 0, temp: '' };
+const DEFAULTS = { lang: 'Русский', model: 'gpt-6-luna', parallel: 16, batch: 80, fpar: 3, rpm: 0, temp: '' };
 const OPT_FIELDS = { lang: 'opt-lang', model: 'opt-model', parallel: 'opt-parallel', batch: 'opt-batch', fpar: 'opt-fpar', rpm: 'opt-rpm', temp: 'opt-temp' };
 // Stored by the server in settings.json (the random port makes localStorage forget them every run).
 async function loadOptions() {
-  for (const [k, id] of Object.entries(OPT_FIELDS)) $(id).value = DEFAULTS[k];
+  setModelOptions([], DEFAULTS.model);
+  for (const [k, id] of Object.entries(OPT_FIELDS)) if (k !== 'model') $(id).value = DEFAULTS[k];
+  let saved = {};
   try {
-    const saved = (await api('/api/settings')).options || {};
-    for (const [k, id] of Object.entries(OPT_FIELDS)) if (saved[k] != null) $(id).value = saved[k];
+    saved = (await api('/api/settings')).options || {};
+    for (const [k, id] of Object.entries(OPT_FIELDS)) if (k !== 'model' && saved[k] != null) $(id).value = saved[k];
+  } catch (_) {}
+  setModelOptions([], saved.model || DEFAULTS.model);
+  loadModels();
+}
+
+// ── Model list: from the user's OpenAI account (/api/models), built-in list as fallback ──
+const CUSTOM_MODEL = '__custom__';
+let modelPrev = DEFAULTS.model;
+function setModelOptions(list, current) {
+  const sel = $('opt-model');
+  // Keep the account's order (newest first); a saved model the list doesn't have goes on top.
+  const ids = !current || list.includes(current) ? [...list] : [current, ...list];
+  sel.replaceChildren(...ids.map(id => h('option', { value: id, text: id })),
+    h('option', { value: CUSTOM_MODEL, text: 'Другая…' }));
+  sel.value = current;
+  modelPrev = current;
+}
+async function loadModels(refresh) {
+  try {
+    const r = await api('/api/models' + (refresh ? '?refresh=1' : ''));
+    setModelOptions(r.models || [], $('opt-model').value === CUSTOM_MODEL ? modelPrev : $('opt-model').value);
+    $('opt-model').title = r.source === 'account'
+      ? 'Модели, доступные вашему ключу OpenAI (новые сверху)'
+      : 'Встроенный список — не удалось получить модели из аккаунта: ' + (r.error || '?');
   } catch (_) {}
 }
+$('opt-model').addEventListener('change', () => {
+  const sel = $('opt-model');
+  if (sel.value !== CUSTOM_MODEL) { modelPrev = sel.value; saveOptions(); renderInspector(); return; }
+  const id = (prompt('ID модели OpenAI, например gpt-6-luna:', modelPrev) || '').trim();
+  const list = [...sel.options].map(o => o.value).filter(v => v !== CUSTOM_MODEL);
+  setModelOptions(id ? [id, ...list.filter(v => v !== id)] : list, id || modelPrev);
+  saveOptions();
+});
 let saveTimer;
 function saveOptions() {
   clearTimeout(saveTimer);
@@ -754,6 +786,7 @@ async function saveKey() {
   if (!key) { msg.textContent = 'Введите ключ.'; return; }
   try {
     await api('/api/key', { key });
+    loadModels(true);
     $('key-input').value = ''; msg.textContent = 'Сохранено.';
     loadKey();
   } catch (e) { msg.textContent = e.message; }
@@ -778,7 +811,7 @@ $('btn-log').onclick = () => {
   if (open) $('log').scrollTop = $('log').scrollHeight;
 };
 let langTimer;
-for (const id of ['opt-lang', 'opt-model']) $(id).addEventListener('input', () => {
+for (const id of ['opt-lang']) $(id).addEventListener('input', () => {
   saveOptions(); clearTimeout(langTimer); langTimer = setTimeout(renderInspector, 300);
 });
 // Dropping a file would navigate the window away from the app; paths aren't available to the page anyway.

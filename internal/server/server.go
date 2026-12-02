@@ -92,6 +92,7 @@ func (s *Server) Serve() error {
 	mux.HandleFunc("/api/cancel", s.handleCancel)
 	mux.HandleFunc("/api/key", s.handleKey)
 	mux.HandleFunc("/api/settings", s.handleSettings)
+	mux.HandleFunc("/api/models", s.handleModels)
 
 	srv := &http.Server{
 		Handler:     s.guard(mux),

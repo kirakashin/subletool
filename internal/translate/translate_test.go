@@ -486,7 +486,7 @@ func TestNormalizeModelText(t *testing.T) {
 
 func TestNewOptionsTemperature(t *testing.T) {
 	zero, seven := 0.0, 0.7
-	for _, m := range []string{"gpt-5-mini", "o1-mini", "o3", "O4-mini"} {
+	for _, m := range []string{"gpt-5-mini", "gpt-5.6-luna", "gpt-6-luna", "gpt-6.2-astra", "o1-mini", "o3", "O4-mini"} {
 		if o := NewOptions("k", m, "", 0, 0, &seven, 0); o.Temperature != nil {
 			t.Errorf("%s must not send temperature", m)
 		}

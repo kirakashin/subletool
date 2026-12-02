@@ -29,26 +29,27 @@ type Options struct {
 }
 
 const (
-	DefaultModel       = "gpt-5.6-luna"
+	DefaultModel       = "gpt-6-luna"
 	DefaultLang        = "Russian"
 	DefaultParallel    = 16
 	DefaultBatchSize   = 80
 	DefaultTemperature = 0.2
 )
 
-// rejectsTemperature: reasoning models answer 400 when temperature is present.
+// rejectsTemperature: reasoning models (gpt-5+, gpt-6, o-series, and anything newer)
+// answer 400 when temperature is present, so it is sent only to the older gpt-4 / gpt-3.5 families.
 func rejectsTemperature(model string) bool {
 	m := strings.ToLower(model)
-	for _, p := range []string{"gpt-5", "o1", "o3", "o4"} {
+	for _, p := range []string{"gpt-4", "gpt-3.5"} {
 		if strings.HasPrefix(m, p) {
-			return true
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // NewOptions fills in defaults. A nil temperature means 0.2 (an explicit 0 is kept);
-// it is dropped entirely for gpt-5*, o1*, o3* and o4* models.
+// it is sent only to gpt-4* and gpt-3.5* models (see rejectsTemperature).
 func NewOptions(apiKey, model, lang string, parallel, batchSize int, temperature *float64, rpm int) Options {
 	if model == "" {
 		model = DefaultModel
