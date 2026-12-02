@@ -5,55 +5,64 @@ Guidance for Claude Code when working in this repository.
 ## What this is
 
 SubTool — a single Go binary with an embedded web UI that extracts subtitles from video files (ffprobe/ffmpeg)
-and translates them via the OpenAI API. Plan: `ROADMAP.md`. History: `CHANGELOG.md` — add an entry under
-`[Unreleased]` for every user-visible change.
+and translates them via the OpenAI API. Runs on Windows, macOS, Linux. Plan: `ROADMAP.md`.
+History: `CHANGELOG.md` — add an entry under `[Unreleased]` for every user-visible change.
 
 ## Layout
 
-- `main.go` — everything server-side (SRT/VTT/ASS parsing, OpenAI client, ffmpeg, HTTP/SSE server).
-- `index.html` — the whole UI, embedded via `//go:embed`.
-- `main_test.go` — tests (`go test ./...`).
-- `assets/icon.png` (source), `assets/icon.ico` → `rsrc_windows_amd64.syso` (Windows exe icon).
-  The `_windows_amd64` suffix is required: an unsuffixed `.syso` is linked on every GOOS and breaks darwin/arm64 builds.
-- `archive/` — legacy PowerShell scripts and the old CLI; local only, git-ignored.
-
-## Build
-
-```powershell
-go build -o subtool.exe .
-go test ./...
-# regenerate the icon resource (rsrc: go install github.com/akavel/rsrc@latest)
-rsrc -ico assets/icon.ico -o rsrc_windows_amd64.syso
+```
+cmd/subtool/          entry point: flags, start server, open browser; //go:generate for the Windows icon
+internal/subs/        SRT/VTT/ASS parsing, validation, output file naming (pure, well tested)
+internal/translate/   OpenAI client, rate limiter, batching/retry/split, resume (.progress.json)
+internal/media/       ffprobe/ffmpeg: list and extract subtitle streams
+internal/server/      HTTP server, security guard, SSE job runner, handlers
+internal/platform/    native file dialog (ncruces/zenity), open browser (open_<os>.go)
+internal/apikey/      OPENAI_API_KEY → ~/.openai_key
+internal/events/      Event/Sink: what jobs emit, what the server streams
+web/index.html        the whole UI, embedded via //go:embed
+assets/               icon.png (source), icon.ico
+archive/              legacy PS scripts + old CLI — local only, git-ignored, has its own go.mod
 ```
 
-Cross-compile check (all must pass, CGO off): `GOOS=windows|linux|darwin`, `GOARCH=amd64|arm64`.
+## Build & test
+
+```powershell
+go generate ./...                       # cmd/subtool/rsrc_windows_{amd64,arm64}.syso from assets/icon.png (git-ignored)
+go build -o subtool.exe ./cmd/subtool
+go test ./...
+go vet ./...
+```
+
+- Everything must build with `CGO_ENABLED=0` for windows/linux/darwin × amd64/arm64 (CI checks via GoReleaser snapshot).
+- `.syso` files must keep the `_windows_<arch>` suffix, otherwise they get linked into non-Windows builds and break them.
+- Release: tag `vX.Y.Z` → `.github/workflows/release.yml` → GoReleaser; release notes = the `## [X.Y.Z]` section of CHANGELOG.md
+  (the workflow fails if that section is missing).
 
 ## How it works
 
-- HTTP server on a random free port (`127.0.0.1:0`), browser opened via `cmd /c start` (Windows-only for now).
-- `/api/browse` shows a native file dialog by spawning PowerShell + WinForms (Windows-only for now).
-- Long jobs (`/api/batch`) are POST endpoints that stream `text/event-stream`; the client reads them with
-  `fetch()` + `ReadableStream`, not `EventSource` (GET-only). `WriteTimeout` is intentionally 0 for SSE.
-- One job at a time: global `jobRunning` + `jobCancel`; `/api/cancel` cancels. `runSSEJob` recovers panics
-  and forwards them as SSE error events.
-- SSE envelope: `{"type": "log|progress|done|error|file_status|file_progress", "message", "level", "pct", "file_index", "file_status"}`.
-  `file_index` is 1-based so that `omitempty` doesn't drop index 0.
+- Server listens on `127.0.0.1` (random port by default). `server.guard` protects everything:
+  the browser is opened at `/?token=…`, which sets a `SameSite=Strict` session cookie and redirects to `/`;
+  requests without the cookie, with a foreign `Origin`, or with a `Host` other than `127.0.0.1:port`/`localhost:port`
+  get 403. The UI needs no changes for this — keep it that way (no token in JS).
+- Long jobs (`/api/batch`) are POST endpoints that stream `text/event-stream`; the UI reads them with
+  `fetch()` + `ReadableStream`, not `EventSource` (GET-only). `WriteTimeout` is 0 for SSE; keepalive every 20s.
+- One job at a time (`Server.startJob`), `/api/cancel` cancels it; panics in jobs become SSE error events.
+- Event envelope: `{"type": "log|progress|done|error|file_status|file_progress", "message", "level", "pct", "file_index", "file_status"}`.
+  `file_index` is 1-based so `omitempty` doesn't drop index 0. `Sink.ForFile` rewrites per-file progress/done.
 
 ## Translation
 
-- Blocks are batched (`batch_size`), batches run in parallel (`parallel`), files run in parallel (`file_parallel`);
-  one shared RPM token bucket covers all of them. HTTP 429 waits for `Retry-After` and doesn't count as a failure.
-- Each batch: 2 attempts, then split in half recursively down to single blocks.
-- Validation: translated output must keep the same block count, numbers and timestamps.
+- Blocks are batched (`batch_size`), batches run in parallel (`parallel`), files in parallel (`file_parallel`);
+  one shared `RateLimiter` (RPM) covers all of them. HTTP 429 waits for `Retry-After` and isn't counted as a failure.
+- Each chunk: 2 attempts, then split in half recursively down to single blocks.
+- Validation: same block count, numbers and timestamps as the source.
 - `gpt-5*` models: `temperature` is omitted from the request.
-- Resume: after each batch, results go to `{file}.progress.json` (`{"total": N, "batches": {"batch-1": "..."}}`);
-  completed batches are skipped on rerun; the file is deleted on success.
-- Output name: `outputName()` strips a `.eng`/`.en` source suffix and appends `langSuffix(lang)` — known language
-  names (EN/RU) → ISO 639-1 code, codes pass through, unknown names → sanitised lowercase.
-- VTT/ASS inputs are converted to SRT (ASS override tags stripped); output is always `.srt`.
+- Resume: each finished batch is saved to `{file}.progress.json`; reruns skip them; deleted on success.
+- Output: `subs.OutputPath` strips a `.eng`/`.en` source suffix and appends `LangSuffix(lang)` — known language names
+  (EN/RU) → ISO 639-1, codes pass through, unknown → sanitised lowercase. VTT/ASS input → `.srt` output.
 
 ## Conventions
 
-- SRT: blocks separated by blank lines; `parseSRT` normalises line endings, `joinSRT` writes `\r\n`.
-- All written subtitle files and `~/.openai_key` are UTF-8 with BOM; BOM is stripped on read.
-- API key priority: `OPENAI_API_KEY` env → `~/.openai_key`.
+- SRT: `ParseSRT` normalises line endings, `JoinSRT` writes `\r\n`.
+- Written subtitle files and `~/.openai_key` are UTF-8 with BOM; BOM is stripped on read.
+  Write the BOM as `"\xEF\xBB\xBF"` in Go source, never as a literal U+FEFF (compile error).

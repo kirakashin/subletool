@@ -1,0 +1,33 @@
+# Release build: push a tag like v0.2.0 → GitHub Actions runs `goreleaser release`.
+# Local dry run: go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean
+version: 2
+project_name: subtool
+
+before:
+  hooks:
+    - go generate ./... # Windows icon resources (cmd/subtool/rsrc_windows_*.syso)
+
+builds:
+  - id: subtool
+    main: ./cmd/subtool
+    binary: subtool
+    env: [CGO_ENABLED=0]
+    goos: [windows, darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [README.md, CHANGELOG.md]
+
+checksum:
+  name_template: checksums.txt
+
+# Release notes come from CHANGELOG.md (see .github/workflows/release.yml).
+changelog:
+  disable: true

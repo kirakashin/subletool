@@ -1,7 +1,7 @@
 # SubTool
 
 Извлекает субтитры из видео и переводит их через OpenAI API. Один исполняемый файл с веб-интерфейсом:
-запускаешь — открывается браузер.
+запускаешь — открывается браузер. Windows, macOS, Linux.
 
 - Извлечение дорожек субтитров из MKV/MP4/… через `ffmpeg` (SRT, ASS/SSA, WebVTT, PGS, VobSub)
 - Перевод SRT / VTT / ASS на любой язык: батчи, параллельные запросы, повторы, проверка таймкодов
@@ -11,21 +11,42 @@
 Результат кладётся рядом с исходником: `Movie.sub.1.eng.srt` → `Movie.sub.1.ru.srt`
 (суффикс берётся из выбранного языка: German → `.de`, Japanese → `.ja`, можно ввести код напрямую).
 
-## Что нужно
+## Установка
 
+Скачать архив под свою систему из [Releases](../../releases), распаковать, запустить `subtool`.
+
+- **macOS**: файл не подписан. При первом запуске: `xattr -d com.apple.quarantine ./subtool`, затем `./subtool`.
+- **Linux**: для окна выбора файлов нужен `zenity` (или `kdialog`) — на большинстве десктопов он уже есть.
+
+Также нужно:
 - `ffmpeg` и `ffprobe` в `PATH` (только для извлечения):
   `winget install ffmpeg` / `brew install ffmpeg` / `sudo apt install ffmpeg`
 - Ключ OpenAI: вводится в интерфейсе, либо переменная `OPENAI_API_KEY`, либо файл `~/.openai_key`
 
-## Сборка
+## Запуск
 
-Нужен Go 1.21+.
+```
+subtool                 # открыть в браузере
+subtool -no-browser     # только напечатать ссылку
+subtool -port 8080      # фиксированный порт вместо случайного
+subtool -version
+```
+
+Сервер слушает только `127.0.0.1` и пускает лишь по ссылке со случайным токеном, которую печатает при старте,
+так что другие сайты в браузере не могут до него достучаться.
+
+## Сборка из исходников
+
+Нужен Go (версия — в `go.mod`).
 
 ```sh
-go build -o subtool.exe .   # Windows
-go build -o subtool .       # macOS / Linux
+go generate ./...                    # иконка для Windows-exe (необязательно)
+go build -o subtool.exe ./cmd/subtool   # Windows
+go build -o subtool ./cmd/subtool       # macOS / Linux
 go test ./...
 ```
 
-Сейчас полноценно работает только на Windows: на других системах собирается, но выбор файла и
-автооткрытие браузера ещё не портированы. План — в [ROADMAP.md](ROADMAP.md), история — в [CHANGELOG.md](CHANGELOG.md).
+Релиз: запушить тег `vX.Y.Z` — GitHub Actions соберёт все платформы через GoReleaser
+и возьмёт описание из соответствующего раздела [CHANGELOG.md](CHANGELOG.md).
+
+План — в [ROADMAP.md](ROADMAP.md).
