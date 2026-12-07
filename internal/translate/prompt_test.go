@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -79,8 +80,8 @@ func TestFixDashes(t *testing.T) {
 
 func TestTitleFromPath(t *testing.T) {
 	for in, want := range map[string]string{
-		`C:\video\Noras.Harbor.Lights.S06E02.The.Keepers.Letter.1080p.NF.WEB-DL.sub.1.eng.srt`: "Noras Harbor Lights S06E02 The Keepers Letter",
-		"Quiet Room Show - S03E01 - A Letter.sub.1.eng.srt":                                        "Quiet Room Show - S03E01 - A Letter",
+		filepath.Join("films", "Noras.Harbor.Lights.S06E02.The.Keepers.Letter.1080p.NF.WEB-DL.sub.1.eng.srt"): "Noras Harbor Lights S06E02 The Keepers Letter",
+		"Quiet Room Show - S03E01 - A Letter.sub.1.eng.srt":                                                       "Quiet Room Show - S03E01 - A Letter",
 		"Movie.srt": "Movie",
 	} {
 		if got := titleFromPath(in); got != want {

@@ -1,19 +1,20 @@
 package library
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 )
 
 func TestParseName(t *testing.T) {
 	cases := map[string][2]string{
-		`C:\video\Noras.Harbor.Lights.S06E02.The.Keepers.Letter.to.Uncle.Tim.1080p.NF.WEB-DL.MULTi.mkv`: {"Noras Harbor Lights", "S06E02"},
-		"Quiet Room Show - S03E01 - A Letter in a Bottle.sub.1.eng.srt":                                    {"Quiet Room Show", "S03E01"},
-		"the.bakery.us.s2e05.720p.hdtv.srt":                                                                      {"the bakery us", "S02E05"},
-		"Midnight 1x07.mkv":                                                                                     {"Midnight", "S01E07"},
-		"Harvest.2026.1080p.AMZN.WEB-DL.DDP5.1.H.264 (1).sub.1.eng.srt":                                             {"Harvest", ""},
-		"Lantern (2024) S01E03.mkv":                                                                               {"Lantern", "S01E03"},
-		"Маяк.S02E01.mkv":                                                                                     {"Маяк", "S02E01"},
+		filepath.Join("films", "Noras.Harbor.Lights.S06E02.The.Keepers.Letter.to.Uncle.Tim.1080p.NF.WEB-DL.MULTi.mkv"): {"Noras Harbor Lights", "S06E02"},
+		"Quiet Room Show - S03E01 - A Letter in a Bottle.sub.1.eng.srt":                                                   {"Quiet Room Show", "S03E01"},
+		"the.bakery.us.s2e05.720p.hdtv.srt":                          {"the bakery us", "S02E05"},
+		"Midnight 1x07.mkv":                                         {"Midnight", "S01E07"},
+		"Harvest.2026.1080p.AMZN.WEB-DL.DDP5.1.H.264 (1).sub.1.eng.srt": {"Harvest", ""},
+		"Lantern (2024) S01E03.mkv":                                   {"Lantern", "S01E03"},
+		"Маяк.S02E01.mkv":                                         {"Маяк", "S02E01"},
 	}
 	for in, want := range cases {
 		if show, code := ParseName(in); show != want[0] || code != want[1] {
