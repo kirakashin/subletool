@@ -285,6 +285,8 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 const basename = p => p.replace(/\\/g, '/').split('/').pop();
+// fill replaces el's children, skipping false/null like h() does (replaceChildren would print "false").
+const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter(c => c != null && c !== false));
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
@@ -886,7 +888,7 @@ function renderInspector() {
 
   const resume = h('div', { class: 'hint', id: 'resume-info' });
   if (f.kind === 'subtitle') parts.push(resume);
-  box.replaceChildren(...parts);
+  fill(box, parts);
 
   const lang = jobOptions().lang;
   if (ready(f)) {
@@ -1008,7 +1010,7 @@ function renderCatalogEdit() {
   const langs = Object.keys(sh.langs || {});
   if (!langs.length) {
     parts.push(h('div', { class: 'hint', text: 'Для этого сериала ещё нет базы: она появится после первого перевода.' }));
-    box.replaceChildren(...parts); return;
+    fill(box, parts); return;
   }
   if (langs.length > 1) parts.push(h('div', {}, h('div', { class: 'label', text: 'Язык перевода' }),
     h('div', { class: 'seg' }, langs.map(l => h('button', { class: l === C.lang ? 'on' : '', onclick: () => { C.lang = l; renderCatalogEdit(); } }, LANG_NAMES[l] || l)))));
@@ -1048,7 +1050,7 @@ function renderCatalogEdit() {
   parts.push(h('div', {}, h('div', { class: 'label', text: 'Переведённые серии · ' + eps.length }),
     eps.length ? h('div', { class: 'eps' }, eps.map(e => h('span', { title: e.file + ' · ' + new Date(e.at).toLocaleString(), text: e.code || e.file })))
                : h('div', { class: 'hint', text: 'Пока ни одной.' })));
-  box.replaceChildren(...parts);
+  fill(box, parts);
 }
 
 function renderCatalogFoot() {
@@ -1057,7 +1059,7 @@ function renderCatalogFoot() {
   const others = S.shows.filter(s => s.id !== sh.id);
   const target = h('select', { 'aria-label': 'С каким сериалом слить', style: 'height:32px;border-radius:6px;border:1px solid var(--line2);background:#23272A;max-width:220px' },
     others.map(s => h('option', { value: s.id, text: s.name })));
-  foot.replaceChildren(
+  fill(foot,
     h('button', { class: 'btn stop', onclick: deleteShow }, 'Удалить сериал'),
     others.length > 0 && h('span', { class: 'field-inline' }, 'Слить в', target,
       h('button', { class: 'btn', title: 'Для дублей: этот сериал переедет в выбранный (его правки главнее), затем будет удалён',
