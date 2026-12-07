@@ -146,3 +146,45 @@ func TestClamp(t *testing.T) {
 		t.Error("clamp")
 	}
 }
+
+func TestCatalogAPI(t *testing.T) {
+	s := startTestServer(t)
+	s.SetConfigDir(t.TempDir())
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	resp, _ := c.Get(s.URL())
+	resp.Body.Close()
+	call := func(method, path, body string) (int, string) {
+		req, _ := http.NewRequest(method, base(s)+path, strings.NewReader(body))
+		req.Header.Set("Origin", base(s))
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	lib := s.library()
+	a, _ := lib.Create("Show A", "")
+	b, _ := lib.Create("Show B", "")
+
+	if code, body := call("GET", "/api/show?id="+a.ID, ""); code != 200 || !strings.Contains(body, `"Show A"`) {
+		t.Errorf("get: %d %s", code, body)
+	}
+	if code, _ := call("GET", "/api/show?id=../../etc", ""); code != 404 {
+		t.Errorf("path traversal id: %d", code)
+	}
+	if code, body := call("POST", "/api/show", `{"id":"`+a.ID+`","name":"Renamed","aliases":["alt name"],"glossaries":{"ru":{"characters":[{"name":"X","rendering":"Икс","gender":"male"}]}}}`); code != 200 || !strings.Contains(body, "Икс") {
+		t.Errorf("save: %d %s", code, body)
+	}
+	if code, body := call("POST", "/api/show-merge", `{"from":"`+b.ID+`","into":"`+a.ID+`"}`); code != 200 || !strings.Contains(body, "show b") {
+		t.Errorf("merge: %d %s", code, body)
+	}
+	if code, _ := call("POST", "/api/show-delete", `{"id":"`+a.ID+`"}`); code != 200 {
+		t.Errorf("delete: %d", code)
+	}
+	if _, body := call("GET", "/api/shows", ""); !strings.Contains(body, `"shows":[]`) {
+		t.Errorf("catalog after delete: %s", body)
+	}
+}

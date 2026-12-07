@@ -135,3 +135,59 @@ func TestMergeDropsDuplicatePeople(t *testing.T) {
 		t.Errorf("characters = %+v", got.Characters)
 	}
 }
+
+func TestUpdateDeleteMerge(t *testing.T) {
+	l := Open(t.TempDir())
+	a, _ := l.Create("Nora", "noras harbor lights")
+	b, _ := l.Create("Нора", "norochka")
+	l.AddGlossary(a.ID, "ru", Glossary{Characters: []Character{{Name: "Edgar", Rendering: "Эдгар"}}})
+	l.AddGlossary(b.ID, "ru", Glossary{Characters: []Character{{Name: "Edgar", Rendering: "Эдгард"}, {Name: "Lucy", Rendering: "Люси"}}})
+	l.RecordEpisode(a.ID, "ru", "S06E01", "a1.srt")
+	l.RecordEpisode(b.ID, "ru", "S06E01", "a1-dup.srt") // same episode code: not counted twice
+	l.RecordEpisode(b.ID, "ru", "S06E02", "a2.srt")
+
+	// Update: rename, edit aliases and fix a rendering by hand; junk rows are dropped.
+	s, err := l.Update(a.ID, "Nora's Harbor Lights", []string{"Noras Harbor Lights", " ", "NHLT"},
+		map[string]Glossary{"ru": {Characters: []Character{{Name: " Edgar ", Rendering: "Эдгар Моро", Gender: "male"}, {Name: ""}, {Name: "Tommy", Gender: "weird"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Name != "Nora's Harbor Lights" || len(s.Aliases) != 2 { // the name and "Noras Harbor Lights" are one alias
+		t.Errorf("name/aliases = %q %v", s.Name, s.Aliases)
+	}
+	g := s.Langs["ru"].Glossary
+	if len(g.Characters) != 2 || g.Characters[0].Name != "Edgar" || g.Characters[0].Rendering != "Эдгар Моро" || g.Characters[1].Gender != "unknown" {
+		t.Errorf("glossary = %+v", g)
+	}
+	if len(s.Langs["ru"].Episodes) != 1 {
+		t.Error("update must keep episodes")
+	}
+	if m := l.Match("NHLT.S06E03.mkv"); m.Show == nil || m.Show.ID != a.ID {
+		t.Errorf("new alias not matched: %+v", m)
+	}
+	if _, err := l.Update(a.ID, "  ", nil, nil); err == nil {
+		t.Error("empty name accepted")
+	}
+
+	// Merge the duplicate into the edited show: its fixes win, new entries/episodes/aliases come along.
+	m, err := l.MergeInto(b.ID, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := m.Langs["ru"]
+	if k.Glossary.Characters[0].Rendering != "Эдгар Моро" || len(k.Glossary.Characters) != 3 || len(k.Episodes) != 2 {
+		t.Errorf("merged = %+v", k)
+	}
+	if mm := l.Match("norochka.S06E09.mkv"); mm.Show == nil || mm.Show.ID != a.ID {
+		t.Errorf("alias of the merged show not carried over: %+v", mm)
+	}
+	if _, err := l.Get(b.ID); err == nil {
+		t.Error("merged show must be deleted")
+	}
+	if _, err := l.MergeInto(a.ID, a.ID); err == nil {
+		t.Error("self-merge accepted")
+	}
+	if err := l.Delete(a.ID); err != nil || len(l.List()) != 0 {
+		t.Errorf("delete: %v, left %d", err, len(l.List()))
+	}
+}

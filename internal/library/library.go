@@ -361,6 +361,121 @@ func (l *Library) RecordEpisode(id, lang, code, file string) error {
 	return l.save(s)
 }
 
+// ── Editing (catalog) ────────────────────────────────────────────────────────
+
+var genders = map[string]bool{"male": true, "female": true, "group": true, "unknown": true}
+
+// Clean trims every field, drops rows without a source name and normalizes gender,
+// so whatever the editor sends is safe to store.
+func (g Glossary) Clean() Glossary {
+	out := Glossary{Summary: strings.TrimSpace(g.Summary), Style: strings.TrimSpace(g.Style)}
+	for _, c := range g.Characters {
+		c = Character{Name: strings.TrimSpace(c.Name), Gender: strings.TrimSpace(c.Gender),
+			Rendering: strings.TrimSpace(c.Rendering), Notes: strings.TrimSpace(c.Notes)}
+		if c.Name == "" {
+			continue
+		}
+		if !genders[c.Gender] {
+			c.Gender = "unknown"
+		}
+		out.Characters = append(out.Characters, c)
+	}
+	for _, t := range g.Terms {
+		t = Term{Source: strings.TrimSpace(t.Source), Translation: strings.TrimSpace(t.Translation)}
+		if t.Source != "" {
+			out.Terms = append(out.Terms, t)
+		}
+	}
+	return out
+}
+
+// Update replaces the editable parts of a show: its name, aliases and the glossary of every
+// language given in glossaries (other languages and the episode lists stay as they are).
+func (l *Library) Update(id, name string, aliases []string, glossaries map[string]Glossary) (*Show, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s, err := l.load(id)
+	if err != nil {
+		return nil, err
+	}
+	if name = strings.TrimSpace(name); name == "" {
+		return nil, errors.New("у сериала должно быть название")
+	}
+	s.Name = name
+	s.Aliases = nil
+	addAlias(s, name)
+	for _, a := range aliases {
+		addAlias(s, a)
+	}
+	for lang, g := range glossaries {
+		k := s.Langs[lang]
+		if k == nil {
+			k = &Knowledge{}
+			s.Langs[lang] = k
+		}
+		k.Glossary = g.Clean()
+		k.Updated = time.Now()
+	}
+	return s, l.save(s)
+}
+
+// Delete removes a show and everything known about it.
+func (l *Library) Delete(id string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, err := l.load(id); err != nil {
+		return err
+	}
+	return os.Remove(l.path(id))
+}
+
+// MergeInto moves show from into show into (for duplicates created under different names):
+// aliases are joined, glossaries merged with into's entries winning, episode lists joined;
+// then from is deleted.
+func (l *Library) MergeInto(from, into string) (*Show, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if from == into {
+		return nil, errors.New("нельзя слить сериал сам с собой")
+	}
+	src, err := l.load(from)
+	if err != nil {
+		return nil, err
+	}
+	dst, err := l.load(into)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range append([]string{src.Name}, src.Aliases...) {
+		addAlias(dst, a)
+	}
+	for lang, sk := range src.Langs {
+		dk := dst.Langs[lang]
+		if dk == nil {
+			dk = &Knowledge{}
+			dst.Langs[lang] = dk
+		}
+		dk.Glossary = Merge(dk.Glossary, sk.Glossary)
+		for _, e := range sk.Episodes {
+			dup := false
+			for _, d := range dk.Episodes {
+				if d.File == e.File || (e.Code != "" && d.Code == e.Code) {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				dk.Episodes = append(dk.Episodes, e)
+			}
+		}
+		dk.Updated = time.Now()
+	}
+	if err := l.save(dst); err != nil {
+		return nil, err
+	}
+	return dst, os.Remove(l.path(from))
+}
+
 // ── Matching file names to shows ─────────────────────────────────────────────
 
 var (

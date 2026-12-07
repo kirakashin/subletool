@@ -127,6 +127,38 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .row input{flex:1;height:32px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;font-family:var(--mono)}
 .dlg-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
 
+/* Catalog (show knowledge base editor) */
+dialog.catalog{width:min(1120px,calc(100vw - 32px));height:min(780px,calc(100vh - 32px))}
+dialog.catalog[open]{display:flex;flex-direction:column}
+.cat-body{flex:1;min-height:0;display:flex}
+.cat-list{width:270px;flex-shrink:0;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.cat-list input{margin:12px;height:32px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A}
+#cat-items{flex:1;overflow:auto;padding:0 8px 12px}
+.cat-item{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;gap:2px;padding:8px 10px;border:0;border-radius:var(--r);background:transparent}
+.cat-item:hover{background:#202427}
+.cat-item.on{background:var(--accent-soft)}
+.cat-item small{color:var(--muted);font-size:11px}
+.cat-edit{flex:1;min-width:0;overflow:auto;padding:16px 20px;display:flex;flex-direction:column;gap:18px}
+.cat-edit .f input,.cat-edit textarea{width:100%;box-sizing:border-box}
+.cat-edit textarea{min-height:54px;padding:6px 8px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;resize:vertical;font:inherit}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip-x{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 4px 0 10px;border-radius:13px;background:#23272A;border:1px solid var(--line2);font-size:12px}
+.chip-x button{border:0;background:transparent;color:var(--muted);padding:0 4px}
+.chip-x button:hover{color:var(--err)}
+.chips input{height:26px;padding:0 8px;border-radius:13px;border:1px dashed var(--line2);background:transparent;width:180px}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:var(--r);overflow:hidden}
+.seg button{border:0;background:transparent;padding:4px 12px;color:var(--text2)}
+.seg button.on{background:var(--accent-soft);color:var(--accent-text)}
+table.gl{table-layout:auto}
+table.gl th{position:static;background:transparent;padding:4px 6px}
+table.gl td{padding:3px 4px;border:0}
+table.gl input,table.gl select{width:100%;height:30px;padding:0 6px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;box-sizing:border-box}
+table.gl tr{cursor:default}
+table.gl tbody tr:hover{background:transparent}
+.eps{display:flex;flex-wrap:wrap;gap:6px}
+.eps span{font-size:12px;padding:2px 8px;border-radius:4px;background:#23272A;color:var(--text2)}
+.cat-empty{color:var(--muted);margin:auto;text-align:center;max-width:420px}
+
 @media (max-width:820px){.inspector{display:none}}
 </style>
 </head>
@@ -187,6 +219,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <div class="insp-foot">
       <span class="dot" id="key-dot"></span><span id="key-label">Ключ OpenAI…</span>
       <span class="spacer"></span>
+      <button class="btn" id="btn-catalog" style="height:28px">Каталог</button>
       <button class="btn" id="btn-settings" style="height:28px">Настройки</button>
     </div>
   </aside>
@@ -219,6 +252,19 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <button class="btn" id="btn-defaults">Сбросить</button>
     <button class="btn primary" id="btn-dlg-close">Готово</button>
   </div>
+</dialog>
+
+<dialog id="catalog" class="catalog" aria-labelledby="cat-title">
+  <div class="dlg-head"><span id="cat-title">Каталог сериалов — база знаний</span><span class="spacer"></span>
+    <button class="x" id="cat-x" aria-label="Закрыть">✕</button></div>
+  <div class="cat-body">
+    <div class="cat-list">
+      <input id="cat-search" placeholder="Поиск по названию…" aria-label="Поиск сериала">
+      <div id="cat-items"></div>
+    </div>
+    <div class="cat-edit" id="cat-edit"></div>
+  </div>
+  <div class="dlg-foot" id="cat-foot"></div>
 </dialog>
 
 <script>
@@ -546,7 +592,9 @@ function showSection(f) {
     h('div', { class: 'label', text: 'Сериал (база знаний)' + (m.code ? ' · ' + m.code : '') }),
     h('select', { class: 'show-select', disabled: S.running, 'aria-label': 'Сериал',
       onchange: e => setShow(f, e.target.value) }, opts),
-    h('div', { class: 'hint', style: 'margin-top:6px', text: status + (others ? ' Касается и ещё ' + others + ' файл(ов) с тем же названием.' : '') }));
+    h('div', { class: 'hint', style: 'margin-top:6px', text: status + (others ? ' Касается и ещё ' + others + ' файл(ов) с тем же названием.' : '') }),
+    (f.showSel || '').startsWith('id:') && h('button', { class: 'btn ghost', style: 'height:26px;padding:0;margin-top:4px;color:var(--accent-text)',
+      onclick: () => openCatalog(f.showSel.slice(3)) }, 'Открыть в каталоге →'));
 }
 
 // ── Cost / time estimate (shown next to «Запустить», recalculated as the queue or options change) ──
@@ -895,6 +943,171 @@ async function saveKey() {
 }
 function openSettings() { $('key-msg').textContent = ''; $('settings').showModal(); }
 
+// ── Catalog: view and edit the show knowledge base ────────────────────────────
+const LANG_NAMES = { ru: 'Русский', en: 'Английский', uk: 'Украинский', de: 'Немецкий', fr: 'Французский', es: 'Испанский',
+  it: 'Итальянский', pt: 'Португальский', pl: 'Польский', ja: 'Японский', ko: 'Корейский', zh: 'Китайский' };
+const GENDERS = [['male', 'муж'], ['female', 'жен'], ['group', 'группа'], ['unknown', '?']];
+// C.show is a working copy of the selected show; nothing is stored until «Сохранить».
+const C = { sel: null, show: null, lang: null, dirty: false, q: '' };
+
+async function openCatalog(id) {
+  await loadShows();
+  if (!$('catalog').open) $('catalog').showModal();
+  if (id) await selectShow(id);
+  else if (!C.show && S.shows.length) await selectShow(S.shows[0].id);
+  renderCatalog();
+}
+function confirmDiscard() { return !C.dirty || confirm('Есть несохранённые изменения. Отбросить их?'); }
+async function selectShow(id) {
+  if (id === C.sel && C.show) return;
+  if (!confirmDiscard()) return;
+  try { C.show = await api('/api/show?id=' + encodeURIComponent(id)); }
+  catch (e) { notice('Не удалось открыть сериал: ' + e.message); return; }
+  C.sel = id; C.dirty = false;
+  const langs = Object.keys(C.show.langs || {});
+  C.lang = langs.includes('ru') ? 'ru' : langs[0] || null;
+  renderCatalog();
+}
+function closeCatalog() {
+  if (!confirmDiscard()) return;
+  C.dirty = false; C.show = null; C.sel = null;
+  $('catalog').close();
+}
+function markDirty() { if (!C.dirty) { C.dirty = true; renderCatalogFoot(); } }
+
+function renderCatalog() {
+  // List
+  const q = C.q.trim().toLowerCase();
+  const items = S.shows.filter(s => !q || s.name.toLowerCase().includes(q));
+  $('cat-items').replaceChildren(...(items.length ? items.map(s => h('button', { class: 'cat-item' + (s.id === C.sel ? ' on' : ''),
+      onclick: () => selectShow(s.id) }, h('span', { text: s.name }), h('small', { text: s.episodes ? 'переведено серий: ' + s.episodes : 'серий пока нет' })))
+    : [h('div', { class: 'hint', style: 'padding:8px', text: S.shows.length ? 'Ничего не найдено.' : 'Каталог пуст. Сериалы появляются здесь после первого перевода с базой знаний.' })]));
+  renderCatalogEdit();
+  renderCatalogFoot();
+}
+
+function renderCatalogEdit() {
+  const box = $('cat-edit'), sh = C.show;
+  if (!sh) { box.replaceChildren(h('div', { class: 'cat-empty', text: 'Выберите сериал слева. Здесь можно поправить написание имён, пол и обращения персонажей, термины и стиль — следующие серии будут переводиться уже с правками.' })); return; }
+  const input = (value, onInput, attrs) => h('input', Object.assign({ value: value || '', oninput: e => { onInput(e.target.value); markDirty(); } }, attrs || {}));
+  const area = (value, onInput, ph) => { const t = h('textarea', { placeholder: ph, oninput: e => { onInput(e.target.value); markDirty(); } }); t.value = value || ''; return t; };
+
+  // Name + aliases
+  const aliasInput = h('input', { placeholder: '+ ещё название (Enter)', onkeydown: e => {
+    if (e.key !== 'Enter' || !e.target.value.trim()) return;
+    sh.aliases = [...(sh.aliases || []), e.target.value.trim()]; markDirty(); renderCatalogEdit();
+    $('cat-edit').querySelector('.chips input').focus();
+  } });
+  const parts = [
+    h('div', { class: 'f' }, h('label', { text: 'Название' }), input(sh.name, v => { sh.name = v; })),
+    h('div', {}, h('div', { class: 'label', text: 'Названия в именах файлов (по ним узнаются серии)' }),
+      h('div', { class: 'chips' }, (sh.aliases || []).map((a, i) => h('span', { class: 'chip-x' }, a,
+        h('button', { 'aria-label': 'Убрать ' + a, onclick: () => { sh.aliases.splice(i, 1); markDirty(); renderCatalogEdit(); } }, '✕'))), aliasInput)),
+  ];
+
+  const langs = Object.keys(sh.langs || {});
+  if (!langs.length) {
+    parts.push(h('div', { class: 'hint', text: 'Для этого сериала ещё нет базы: она появится после первого перевода.' }));
+    box.replaceChildren(...parts); return;
+  }
+  if (langs.length > 1) parts.push(h('div', {}, h('div', { class: 'label', text: 'Язык перевода' }),
+    h('div', { class: 'seg' }, langs.map(l => h('button', { class: l === C.lang ? 'on' : '', onclick: () => { C.lang = l; renderCatalogEdit(); } }, LANG_NAMES[l] || l)))));
+  const k = sh.langs[C.lang];
+  const g = k.glossary = k.glossary || {};
+  g.characters = g.characters || []; g.terms = g.terms || [];
+
+  parts.push(
+    h('div', { class: 'f' }, h('label', { text: 'О чём сериал (подсказка модели)' }), area(g.summary, v => { g.summary = v; }, 'Жанр, ситуация, тон')),
+    h('div', { class: 'f' }, h('label', { text: 'Стиль перевода' }), area(g.style, v => { g.style = v; }, 'Например: разговорный, мат смягчать, друзья на «ты»')));
+
+  // Characters
+  const chRows = g.characters.map((c, i) => h('tr', {},
+    h('td', {}, input(c.name, v => { c.name = v; }, { 'aria-label': 'Имя в оригинале' })),
+    h('td', {}, input(c.rendering, v => { c.rendering = v; }, { 'aria-label': 'Как писать' })),
+    h('td', { style: 'width:96px' }, h('select', { 'aria-label': 'Пол', onchange: e => { c.gender = e.target.value; markDirty(); } },
+      GENDERS.map(([v, t]) => h('option', { value: v, text: t, selected: (c.gender || 'unknown') === v })))),
+    h('td', {}, input(c.notes, v => { c.notes = v; }, { 'aria-label': 'Заметки' })),
+    h('td', { style: 'width:36px' }, h('button', { class: 'x', 'aria-label': 'Удалить', onclick: () => { g.characters.splice(i, 1); markDirty(); renderCatalogEdit(); } }, '✕'))));
+  parts.push(h('div', {},
+    h('div', { class: 'label', text: 'Персонажи · ' + g.characters.length }),
+    h('table', { class: 'gl' }, h('thead', {}, h('tr', {}, ['В оригинале', 'Как писать', 'Пол', 'Обращения, заметки', ''].map(t => h('th', { text: t })))), h('tbody', {}, chRows)),
+    h('button', { class: 'btn ghost', style: 'margin-top:6px', onclick: () => { g.characters.push({ name: '', rendering: '', gender: 'unknown', notes: '' }); markDirty(); renderCatalogEdit(); } }, '+ Добавить персонажа')));
+
+  // Terms
+  const tRows = g.terms.map((t, i) => h('tr', {},
+    h('td', {}, input(t.source, v => { t.source = v; }, { 'aria-label': 'В оригинале' })),
+    h('td', {}, input(t.translation, v => { t.translation = v; }, { 'aria-label': 'Перевод' })),
+    h('td', { style: 'width:36px' }, h('button', { class: 'x', 'aria-label': 'Удалить', onclick: () => { g.terms.splice(i, 1); markDirty(); renderCatalogEdit(); } }, '✕'))));
+  parts.push(h('div', {},
+    h('div', { class: 'label', text: 'Термины, места, шутки · ' + g.terms.length }),
+    h('table', { class: 'gl' }, h('thead', {}, h('tr', {}, ['В оригинале', 'Перевод', ''].map(t => h('th', { text: t })))), h('tbody', {}, tRows)),
+    h('button', { class: 'btn ghost', style: 'margin-top:6px', onclick: () => { g.terms.push({ source: '', translation: '' }); markDirty(); renderCatalogEdit(); } }, '+ Добавить термин')));
+
+  // Episodes (read-only)
+  const eps = [...(k.episodes || [])].sort((a, b) => (a.code || a.file).localeCompare(b.code || b.file));
+  parts.push(h('div', {}, h('div', { class: 'label', text: 'Переведённые серии · ' + eps.length }),
+    eps.length ? h('div', { class: 'eps' }, eps.map(e => h('span', { title: e.file + ' · ' + new Date(e.at).toLocaleString(), text: e.code || e.file })))
+               : h('div', { class: 'hint', text: 'Пока ни одной.' })));
+  box.replaceChildren(...parts);
+}
+
+function renderCatalogFoot() {
+  const foot = $('cat-foot'), sh = C.show;
+  if (!sh) { foot.replaceChildren(h('button', { class: 'btn', onclick: closeCatalog }, 'Закрыть')); return; }
+  const others = S.shows.filter(s => s.id !== sh.id);
+  const target = h('select', { 'aria-label': 'С каким сериалом слить', style: 'height:32px;border-radius:6px;border:1px solid var(--line2);background:#23272A;max-width:220px' },
+    others.map(s => h('option', { value: s.id, text: s.name })));
+  foot.replaceChildren(
+    h('button', { class: 'btn stop', onclick: deleteShow }, 'Удалить сериал'),
+    others.length > 0 && h('span', { class: 'field-inline' }, 'Слить в', target,
+      h('button', { class: 'btn', title: 'Для дублей: этот сериал переедет в выбранный (его правки главнее), затем будет удалён',
+        onclick: () => mergeShow(target.value) }, 'Слить')),
+    h('span', { class: 'spacer' }),
+    h('button', { class: 'btn', disabled: !C.dirty, onclick: () => { C.dirty = false; const id = C.sel; C.sel = null; selectShow(id); } }, 'Отменить правки'),
+    h('button', { class: 'btn primary', disabled: !C.dirty, onclick: saveShow }, 'Сохранить'));
+}
+
+async function saveShow() {
+  const sh = C.show, glossaries = {};
+  for (const [lang, k] of Object.entries(sh.langs || {})) glossaries[lang] = k.glossary || {};
+  try {
+    C.show = await api('/api/show', { id: sh.id, name: sh.name, aliases: sh.aliases || [], glossaries });
+    C.dirty = false;
+    await afterCatalogChange();
+    notice('Сохранено: следующие серии «' + C.show.name + '» будут переводиться с правками.', 'info');
+  } catch (e) { notice('Не сохранилось: ' + e.message); }
+}
+async function deleteShow() {
+  if (!confirm('Удалить «' + C.show.name + '» и всё, что о нём известно (персонажи, термины, список серий)? Сами переводы не пострадают.')) return;
+  try {
+    await api('/api/show-delete', { id: C.show.id });
+    C.show = null; C.sel = null; C.dirty = false;
+    await afterCatalogChange();
+  } catch (e) { notice('Не удалось удалить: ' + e.message); }
+}
+async function mergeShow(into) {
+  const target = S.shows.find(s => s.id === into);
+  if (!target || !confirm('Слить «' + C.show.name + '» в «' + target.name + '»?\nВсё известное переедет туда (при расхождениях главнее «' + target.name + '»), а «' + C.show.name + '» будет удалён.')) return;
+  try {
+    if (C.dirty) await saveShow();
+    await api('/api/show-merge', { from: C.show.id, into });
+    C.show = null; C.sel = null; C.dirty = false;
+    await afterCatalogChange();
+    await selectShow(into);
+  } catch (e) { notice('Не удалось слить: ' + e.message); }
+}
+// Names and aliases changed: refresh the catalog and re-match the queue.
+async function afterCatalogChange() {
+  await loadShows();
+  renderCatalog();
+  if (S.files.length && !S.running) matchShowsFresh(S.files);
+}
+async function matchShowsFresh(files) {
+  for (const f of files) { f.match = null; f.showSel = null; }
+  render();
+  await matchShows(files);
+}
+
 // ── Wiring ────────────────────────────────────────────────────────────────────
 $('btn-add').onclick = addFiles;
 $('btn-add2').onclick = addFiles;
@@ -902,6 +1115,10 @@ $('btn-clear').onclick = clearQueue;
 $('btn-run').onclick = onRunClick;
 $('notice-x').onclick = hideNotice;
 $('btn-settings').onclick = openSettings;
+$('btn-catalog').onclick = () => openCatalog();
+$('cat-x').onclick = closeCatalog;
+$('catalog').addEventListener('cancel', e => { e.preventDefault(); closeCatalog(); }); // Esc asks before dropping edits
+$('cat-search').addEventListener('input', e => { C.q = e.target.value; renderCatalog(); });
 $('btn-dlg-close').onclick = () => { saveOptions(); $('settings').close(); };
 $('settings').addEventListener('close', saveOptions);
 $('btn-defaults').onclick = () => { for (const k of ['parallel', 'batch', 'fpar', 'rpm', 'temp']) $(OPT_FIELDS[k]).value = DEFAULTS[k]; saveOptions(); };
