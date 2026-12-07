@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/kirakashin/subletool/internal/library"
 	"github.com/kirakashin/subletool/internal/subs"
 )
 
@@ -165,5 +166,48 @@ func TestGlossaryReusedOnResume(t *testing.T) {
 	}
 	if glossaryCalls.Load() != 1 {
 		t.Errorf("glossary built %d times, want once (reused on resume)", glossaryCalls.Load())
+	}
+}
+
+func TestKnowledgeReplacesGlossaryPass(t *testing.T) {
+	var glossaryCalls atomic.Int32
+	defer func(old func(http.ResponseWriter)) { glossaryReply = old }(glossaryReply)
+	glossaryReply = func(w http.ResponseWriter) {
+		glossaryCalls.Add(1)
+		writeChoice(w, `{"summary":"","characters":[],"terms":[],"style":""}`, "stop")
+	}
+	fakeAPI(t, func(string) bool { return false })
+	o := opts(1, 10)
+	o.Knowledge = &library.Glossary{Characters: []library.Character{
+		{Name: "Line", Rendering: "Строчка"},    // occurs in "line 01…"
+		{Name: "Moreau", Rendering: "Моро"}, // does not occur → not sent
+	}}
+	sink, _ := collect()
+	if _, err := File(context.Background(), sink, nil, writeSRT(t, 3), o); err != nil {
+		t.Fatal(err)
+	}
+	dev, _ := lastDeveloper.Load().(string)
+	if glossaryCalls.Load() != 0 || !strings.Contains(dev, "Строчка") || strings.Contains(dev, "Моро") {
+		t.Errorf("glossary calls=%d, developer prompt=%q", glossaryCalls.Load(), dev)
+	}
+}
+
+func TestBuildShowGlossaryUsesPrior(t *testing.T) {
+	defer func(old func(http.ResponseWriter)) { glossaryReply = old }(glossaryReply)
+	glossaryReply = func(w http.ResponseWriter) {
+		writeChoice(w, `{"summary":"","characters":[{"name":"Lucy","gender":"female","rendering":"Люси","notes":""}],"terms":[],"style":""}`, "stop")
+	}
+	fakeAPI(t, func(string) bool { return false })
+	prior := library.Glossary{Characters: []library.Character{{Name: "Line", Rendering: "Строчка"}, {Name: "Nobody", Rendering: "Никто"}}}
+	g, err := BuildShowGlossary(context.Background(), nil, opts(1, 10), "Show", [][]subs.Block{srcBlocks(2), srcBlocks(3)}, prior)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Characters) != 1 || g.Characters[0].Rendering != "Люси" {
+		t.Errorf("parsed glossary = %+v", g)
+	}
+	p, _ := lastGlossaryPrompt.Load().(string)
+	if !strings.Contains(p, "Строчка") || strings.Contains(p, "Никто") || !strings.Contains(p, "do NOT repeat") {
+		t.Errorf("glossary prompt must carry the relevant prior only: %q", p)
 	}
 }

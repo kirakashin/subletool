@@ -51,6 +51,9 @@ func upperChunk(chunk string) string {
 	return "```json\n" + string(data) + "\n```"
 }
 
+// Last developer prompts seen by fakeServer (translation / glossary requests).
+var lastDeveloper, lastGlossaryPrompt atomic.Value
+
 // glossaryReply answers glossary requests in tests; replace it to test glossary failures.
 var glossaryReply = func(w http.ResponseWriter) {
 	writeChoice(w, `{"summary":"test","characters":[],"terms":[],"style":""}`, "stop")
@@ -102,9 +105,11 @@ func fakeServer(t *testing.T, handle func(w http.ResponseWriter, chunk string, n
 			return
 		}
 		if req.ResponseFormat.JSONSchema.Name == "glossary" {
+			lastGlossaryPrompt.Store(req.Messages[0].Content)
 			glossaryReply(w)
 			return
 		}
+		lastDeveloper.Store(req.Messages[0].Content)
 		n := int(calls.Add(1))
 		handle(w, pseudoSRT(req.Messages[1].Content), n)
 	}))

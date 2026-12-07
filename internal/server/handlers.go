@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/kirakashin/subletool/internal/apikey"
 	"github.com/kirakashin/subletool/internal/events"
@@ -219,6 +218,12 @@ type batchItem struct {
 	Language    string `json:"language"`
 	Title       string `json:"title"`
 
+	// Show from the library: ShowID of an existing show, or ShowName to create one.
+	// ShowAlias is the name parsed from the file name; it is remembered for next time.
+	ShowID    string `json:"show_id,omitempty"`
+	ShowName  string `json:"show_name,omitempty"`
+	ShowAlias string `json:"show_alias,omitempty"`
+
 	// Only used by /api/estimate (from the probe; see media.Stream).
 	Cues      int     `json:"cues,omitempty"`
 	TextBytes int     `json:"text_bytes,omitempty"`
@@ -328,88 +333,13 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("[batch] %d items file_parallel=%d rpm=%d", len(req.Items), req.FileParallel, req.RPM)
 
-	s.runSSEJob(w, "batch", func(jobCtx context.Context, send events.Sink) error {
-		// A fatal API error (bad key, exhausted quota, unknown model) fails every file the same
-		// way, so it stops the whole queue instead of burning requests on the rest.
-		ctx, stopAll := context.WithCancelCause(jobCtx)
-		defer stopAll(nil)
+	s.runSSEJob(w, "batch", func(ctx context.Context, send events.Sink) error {
 		key := apikey.Load()
 		if key == "" {
 			return errors.New("нет ключа OpenAI — добавьте его в настройках")
 		}
 		opts := translate.NewOptions(key, req.Model, req.Lang, req.Parallel, req.BatchSize, temperature, req.RPM)
-		rl := translate.NewRateLimiter(opts.RPM)
-		defer rl.Stop()
-
-		n := len(req.Items)
-		var mu sync.Mutex
-		failed, completed := 0, 0
-		sem := make(chan struct{}, req.FileParallel)
-		var wg sync.WaitGroup
-
-		for i, item := range req.Items {
-			if ctx.Err() != nil {
-				break
-			}
-			sem <- struct{}{}
-			fail := func(stage string, err error) {
-				if ctx.Err() == nil {
-					send.FileStatus(i, "failed", err.Error())
-					send.Warn(fmt.Sprintf("%s: ошибка [%d/%d]: %v", stage, i+1, n, err))
-				}
-				mu.Lock()
-				failed++
-				mu.Unlock()
-			}
-			safeGo(&wg, func(p any) { fail("Внутренняя ошибка", fmt.Errorf("%v", p)) }, func() {
-				defer func() { <-sem }()
-				send.FileStatus(i, "running", "")
-				fileLog := send.ForFile(i)
-
-				srtPath := item.SRTFile
-				if item.VideoFile != "" {
-					fileLog.Log(fmt.Sprintf("── %d/%d: %s ──", i+1, n, filepath.Base(item.VideoFile)))
-					var err error
-					srtPath, err = media.Extract(ctx, fileLog, item.VideoFile, item.stream())
-					if err != nil {
-						fail("Извлечение", err)
-						return
-					}
-				} else {
-					fileLog.Log(fmt.Sprintf("── %d/%d: %s ──", i+1, n, filepath.Base(item.SRTFile)))
-				}
-
-				if _, err := translate.File(ctx, fileLog, rl, srtPath, opts); err != nil {
-					fail("Перевод", err)
-					if errors.Is(err, translate.ErrFatal) {
-						stopAll(err)
-					}
-					return
-				}
-
-				send.FileStatus(i, "done", "")
-				mu.Lock()
-				completed++
-				pct := completed * 100 / n
-				mu.Unlock()
-				send.Progress(pct)
-			})
-		}
-		wg.Wait()
-
-		if cause := context.Cause(ctx); cause != nil && jobCtx.Err() == nil {
-			return fmt.Errorf("очередь остановлена: %w", cause) // fatal API error
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		send.Progress(100)
-		if failed > 0 {
-			send.Done(fmt.Sprintf("Готово: %d из %d, с ошибкой: %d", n-failed, n, failed))
-		} else {
-			send.Done(fmt.Sprintf("Готово: все %d", n))
-		}
-		return nil
+		return s.runBatch(ctx, send, req.Items, opts, req.FileParallel)
 	})
 }
 

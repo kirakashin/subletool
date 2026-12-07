@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kirakashin/subletool/internal/events"
+	"github.com/kirakashin/subletool/internal/library"
 	"github.com/kirakashin/subletool/internal/subs"
 )
 
@@ -27,6 +28,9 @@ type Options struct {
 	Temperature *float64 // nil = omit from request (models that reject it)
 	RPM         int      // requests per minute across the whole job; 0 = unlimited
 	Stats       *Stats   // optional: token usage is added here
+	// Knowledge, if set, is the show's glossary from the library (already extended by the
+	// season pass): the file uses its relevant part and skips its own glossary pass.
+	Knowledge *library.Glossary
 }
 
 const (
@@ -282,6 +286,15 @@ func File(ctx context.Context, log events.Sink, rl *RateLimiter, srcFile string,
 	// Glossary pass: one request over the whole file so that parallel batches agree on names,
 	// genders and forms of address. Reused from the progress file when resuming.
 	title := titleFromPath(srcFile)
+	if glossary == "" && len(pending) > 0 && !opts.Knowledge.Empty() {
+		var all strings.Builder
+		for _, b := range blocks {
+			all.WriteString(b.Text + "\n")
+		}
+		rel := opts.Knowledge.Relevant(all.String())
+		glossary = glossaryJSON(rel)
+		log.Log(fmt.Sprintf("Glossary from the show library: %d characters, %d terms", len(rel.Characters), len(rel.Terms)))
+	}
 	if glossary == "" && len(pending) > 0 {
 		log.Log("Building glossary (names, terms, forms of address)…")
 		g, err := buildGlossary(ctx, rl, opts, title, blocks)

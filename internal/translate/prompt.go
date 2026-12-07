@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/kirakashin/subletool/internal/library"
 	"github.com/kirakashin/subletool/internal/subs"
 )
 
@@ -198,61 +199,107 @@ var glossaryFormat = strictSchema("glossary", map[string]any{
 		"characters": map[string]any{"type": "array", "items": map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"name", "gender", "rendering", "notes"},
 			"properties": map[string]any{
-				"name": map[string]any{"type": "string"}, "rendering": map[string]any{"type": "string"}, "notes": map[string]any{"type": "string"},
-				"gender": map[string]any{"type": "string", "enum": []string{"male", "female", "group", "unknown"}},
+				"name":      map[string]any{"type": "string", "description": "exactly as written in the source subtitles (original language, original script)"},
+				"rendering": map[string]any{"type": "string", "description": "how the name is written in the target language"},
+				"notes":     map[string]any{"type": "string"},
+				"gender":    map[string]any{"type": "string", "enum": []string{"male", "female", "group", "unknown"}},
 			}}},
 		"terms": map[string]any{"type": "array", "items": map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"source", "translation"},
-			"properties": map[string]any{"source": map[string]any{"type": "string"}, "translation": map[string]any{"type": "string"}},
+			"properties": map[string]any{
+				"source":      map[string]any{"type": "string", "description": "exactly as written in the source subtitles"},
+				"translation": map[string]any{"type": "string"},
+			},
 		}},
 	},
 })
 
 const glossaryMaxChars = 120_000
 
-func glossaryPrompt(lang, title string) string {
-	return fmt.Sprintf(`Several translators will translate these subtitles into %s in parallel. Prepare a short glossary so that their work is consistent.
+func glossaryPrompt(lang, title string, prior *library.Glossary) string {
+	p := fmt.Sprintf(`Several translators will translate these subtitles into %s in parallel. Prepare a short glossary so that their work is consistent.
 Source: %s
 Return:
 - summary: 1–2 sentences on what this is (genre, situation, tone).
-- characters: recurring named people or groups, with gender, the name as it must be written in %s, and notes on how they address others (formal or informal, nicknames). At most 30.
-- terms: recurring names of places, shows, games, catchphrases and running jokes with their %s rendering. At most 40.
+- characters: recurring named people or groups: name exactly as it appears in the source subtitles (original language — never translated), gender, rendering = the name as it must be written in %s, and notes on how they address others (formal or informal, nicknames). One entry per person: no separate entries for first names or nicknames. At most 30.
+- terms: recurring names of places, shows, games, catchphrases and running jokes: source exactly as in the subtitles, translation in %s. At most 40.
 - style: register and how strong the profanity should be.
 Be brief; leave lists empty if there is nothing recurring.`, lang, cmpStr(title, "unknown"), lang, lang)
+	if !prior.Empty() {
+		data, _ := json.Marshal(prior)
+		p += "\nThis show has been translated before. Already established (JSON) — keep these exactly and do NOT repeat them; " +
+			"return only characters and terms that are new in these subtitles, and summary/style only if they are empty below:\n" + string(data)
+	}
+	return p
 }
 
-// buildGlossary asks the model for a glossary of the whole file. The result is compact JSON.
-func buildGlossary(ctx context.Context, rl *RateLimiter, opts Options, title string, src []subs.Block) (string, error) {
-	var b strings.Builder
+// sampleLines keeps text under glossaryMaxChars by taking every n-th line (evenly spread).
+func sampleLines(text string) string {
+	if len(text) <= glossaryMaxChars {
+		return text
+	}
+	ls := strings.Split(text, "\n")
+	step := len(text)/glossaryMaxChars + 1
+	var s strings.Builder
+	for i := 0; i < len(ls); i += step {
+		s.WriteString(ls[i] + "\n")
+	}
+	return s.String()
+}
+
+func blockLines(b *strings.Builder, src []subs.Block) {
 	for i, bl := range src {
 		if needsTranslation(bl) {
-			fmt.Fprintf(&b, "%d: %s\n", i, strings.ReplaceAll(bl.Text, "\n", " / "))
+			fmt.Fprintf(b, "%d: %s\n", i, strings.ReplaceAll(bl.Text, "\n", " / "))
 		}
 	}
-	text := b.String()
-	if len(text) > glossaryMaxChars { // very long files: an evenly spread sample is enough
-		ls := strings.Split(text, "\n")
-		step := len(text)/glossaryMaxChars + 1
-		var s strings.Builder
-		for i := 0; i < len(ls); i += step {
-			s.WriteString(ls[i] + "\n")
-		}
-		text = s.String()
-	}
+}
+
+// requestGlossary asks the model for a glossary of text, given what is already known.
+func requestGlossary(ctx context.Context, rl *RateLimiter, opts Options, title, text string, prior *library.Glossary) (library.Glossary, error) {
 	content, err := callOpenAI(ctx, rl, opts, chatRequest{
-		Messages: []message{{Role: "developer", Content: glossaryPrompt(opts.Lang, title)}, {Role: "user", Content: text}},
+		Messages: []message{{Role: "developer", Content: glossaryPrompt(opts.Lang, title, prior)}, {Role: "user", Content: sampleLines(text)}},
 		Format:   glossaryFormat,
 		Glossary: true,
 	})
 	if err != nil {
+		return library.Glossary{}, err
+	}
+	var g library.Glossary
+	if err := json.Unmarshal([]byte(normalizeModelText(content)), &g); err != nil {
+		return library.Glossary{}, fmt.Errorf("glossary is not valid JSON: %v: %w", err, errBadOutput)
+	}
+	return g, nil
+}
+
+// buildGlossary asks the model for a glossary of one file. The result is compact JSON.
+func buildGlossary(ctx context.Context, rl *RateLimiter, opts Options, title string, src []subs.Block) (string, error) {
+	var b strings.Builder
+	blockLines(&b, src)
+	g, err := requestGlossary(ctx, rl, opts, title, b.String(), nil)
+	if err != nil {
 		return "", err
 	}
-	var g map[string]any
-	if err := json.Unmarshal([]byte(normalizeModelText(content)), &g); err != nil {
-		return "", fmt.Errorf("glossary is not valid JSON: %v: %w", err, errBadOutput)
+	return glossaryJSON(g), nil
+}
+
+func glossaryJSON(g library.Glossary) string {
+	data, _ := json.Marshal(g)
+	return string(data)
+}
+
+// BuildShowGlossary is the season pass: one request over several episodes of a show,
+// starting from what the library already knows (prior). It returns only what the model
+// found new; merging into the library is the caller's job (library.AddGlossary).
+func BuildShowGlossary(ctx context.Context, rl *RateLimiter, opts Options, show string, episodes [][]subs.Block, prior library.Glossary) (library.Glossary, error) {
+	var b strings.Builder
+	for n, ep := range episodes {
+		fmt.Fprintf(&b, "## Episode %d\n", n+1)
+		blockLines(&b, ep)
 	}
-	compact, _ := json.Marshal(g)
-	return string(compact), nil
+	text := b.String()
+	relevant := prior.Relevant(text)
+	return requestGlossary(ctx, rl, opts, show, text, &relevant)
 }
 
 func cmpStr(s, def string) string {

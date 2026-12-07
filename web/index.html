@@ -106,6 +106,7 @@ tbody tr.sel{background:#1F2B2D}
 .check{display:flex;align-items:center;gap:8px;color:var(--text2);margin-top:4px}
 .check input{accent-color:var(--accent);margin:0}
 .mono{font-family:var(--mono);font-size:12px;color:var(--text2);word-break:break-all}
+.show-select{width:100%;height:34px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A}
 .hint{color:var(--muted);font-size:12px}
 .errbox{padding:8px 10px;border-radius:var(--r);background:var(--err-soft);color:#FFD9D6;white-space:pre-wrap;word-break:break-word;font-size:12px}
 .insp-empty{color:var(--muted);padding:24px 16px}
@@ -406,11 +407,12 @@ async function addFiles() {
       if (known.has(path.toLowerCase())) continue;
       known.add(path.toLowerCase());
       const f = { id: S.nextId++, path, name: basename(path), kind, probe: kind === 'video' ? 'pending' : 'ok',
-                  probeErr: '', streams: [], stream: null, job: null, pct: 0, msg: '' };
+                  probeErr: '', streams: [], stream: null, job: null, pct: 0, msg: '', match: null, showSel: null };
       S.files.push(f); added.push(f);
     }
     if (added.length && S.sel == null) S.sel = added[0].id;
     render();
+    matchShows(added);
     await probeAll(added.filter(f => f.kind === 'video'));
   } catch (e) {
     notice('Не удалось открыть выбор файлов: ' + e.message);
@@ -490,11 +492,61 @@ function onRunClick() {
 }
 
 function jobItems(files) {
-  return files.map(f => f.kind === 'subtitle' ? { srt_file: f.path } : {
+  return files.map(f => Object.assign(f.kind === 'subtitle' ? { srt_file: f.path } : {
     video_file: f.path, stream_index: f.stream.index, selection_n: f.stream.selection_n,
     codec: f.stream.codec || '', language: f.stream.language || '', title: f.stream.title || '',
     cues: f.stream.cues || 0, text_bytes: f.stream.text_bytes || 0, duration: f.stream.duration || 0,
-  });
+  }, showFields(f)));
+}
+
+// ── Show knowledge base: which show each file belongs to ──────────────────────
+// showSel: 'id:<show id>' (from the catalog) | 'new' (create from the parsed name) | 'none'.
+S.shows = [];
+async function loadShows() {
+  try { S.shows = (await api('/api/shows')).shows || []; } catch (_) {}
+}
+async function matchShows(files) {
+  await Promise.all(files.map(async f => {
+    try {
+      const m = await api('/api/show-match', { path: f.path });
+      f.match = m;
+      // Same parsed name as a file already decided → same choice (one decision per season).
+      const twin = S.files.find(x => x !== f && x.showSel && x.match && x.match.guess === m.guess);
+      f.showSel = twin ? twin.showSel : m.show ? 'id:' + m.show.id : m.guess ? 'new' : 'none';
+    } catch (_) { f.match = { guess: '' }; f.showSel = 'none'; }
+  }));
+  render();
+}
+function setShow(f, v) {
+  for (const x of S.files) if (x === f || (x.match && f.match && x.match.guess && x.match.guess === f.match.guess)) x.showSel = v;
+  render();
+}
+function showFields(f) {
+  const v = f.showSel || 'none', alias = f.match ? f.match.guess : '';
+  if (v.startsWith('id:')) return { show_id: v.slice(3), show_alias: alias };
+  if (v === 'new' && alias) return { show_name: alias, show_alias: alias };
+  return {};
+}
+function showSection(f) {
+  if (!f.match) return h('div', { class: 'hint', text: 'Ищу сериал в базе знаний…' });
+  const m = f.match, opts = [], seen = new Set();
+  const add = (v, t) => { if (!seen.has(v)) { seen.add(v); opts.push(h('option', { value: v, text: t, selected: v === f.showSel })); } };
+  const eps = n => n ? ' · переведено серий: ' + n : '';
+  if (m.show) add('id:' + m.show.id, m.show.name + eps(m.show.episodes));
+  for (const c of m.candidates || []) add('id:' + c.id, c.name + ' — похоже' + eps(c.episodes));
+  if (m.guess) add('new', 'Создать новый: «' + m.guess + '»');
+  for (const c of S.shows) add('id:' + c.id, c.name + eps(c.episodes));
+  add('none', 'Без базы знаний');
+  const status = m.show && m.confident ? '✓ Найден в базе — имена и термины возьмутся оттуда и пополнятся.'
+    : f.showSel === 'new' ? 'Не найден в базе — будет создан новый сериал. Если он уже есть под другим названием, выберите его.'
+    : f.showSel === 'none' ? 'Без базы: глоссарий соберётся только для этой серии и не сохранится.'
+    : 'Выбран из каталога — название из файла запомнится для следующих серий.';
+  const others = S.files.filter(x => x !== f && x.match && x.match.guess && x.match.guess === m.guess).length;
+  return h('div', {},
+    h('div', { class: 'label', text: 'Сериал (база знаний)' + (m.code ? ' · ' + m.code : '') }),
+    h('select', { class: 'show-select', disabled: S.running, 'aria-label': 'Сериал',
+      onchange: e => setShow(f, e.target.value) }, opts),
+    h('div', { class: 'hint', style: 'margin-top:6px', text: status + (others ? ' Касается и ещё ' + others + ' файл(ов) с тем же названием.' : '') }));
 }
 
 // ── Cost / time estimate (shown next to «Запустить», recalculated as the queue or options change) ──
@@ -601,6 +653,8 @@ function finishJob(myId) {
   resumeCache.clear();
   for (const f of S.jobFiles) if (f.job === 'queued' || f.job === 'running') { f.job = null; f.pct = 0; }
   render();
+  // New shows were created and aliases learned: refresh the catalog and re-match the queue.
+  loadShows().then(() => matchShows(S.files.filter(f => f.showSel === 'new')));
 }
 
 async function cancelJob() {
@@ -752,6 +806,7 @@ function renderInspector() {
       h('div', { class: 'label', text: f.kind === 'video' ? 'Видео' : 'Субтитры' }),
       h('div', { class: 'insp-title', text: pn.ep ? pn.ep + ' · ' + pn.title : f.name }),
       h('div', { class: 'path', text: f.path })),
+    showSection(f),
   ];
 
   if (f.kind === 'video') {
@@ -883,6 +938,7 @@ async function attachToRunningJob() {
 setInterval(() => { fetch('/api/status').catch(() => {}); }, 30000);
 
 render();
+loadShows();
 loadOptions().then(renderInspector);
 loadKey().then(src => { if (src === 'none') openSettings(); });
 attachToRunningJob();

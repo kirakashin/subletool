@@ -19,6 +19,7 @@ internal/translate/   OpenAI client, rate limiter, batching/retry/split, resume 
 internal/media/       ffprobe/ffmpeg: list and extract subtitle streams
 internal/server/      HTTP server, security guard, SSE job runner, handlers
 internal/platform/    native file dialog (ncruces/zenity), open browser (open_<os>.go)
+internal/library/     show knowledge base: <appdata>/library/<show>.json (aliases, per-language glossary + episodes)
 internal/apikey/      OPENAI_API_KEY → ~/.openai_key
 internal/events/      Event/Sink: what jobs emit, what the server streams
 web/index.html        the whole UI (Russian, vanilla JS, no build step), embedded via //go:embed.
@@ -69,7 +70,8 @@ which `WindowOptions.IconId` relies on).
 - File paths: the API accepts only paths returned by `/api/browse` (`checkPath`). `/api/batch` also rejects
   mixed queues (`checkSingleKind`) and output collisions (`checkOutputs`), and clamps numeric options.
 - A `translate.ErrFatal` error (bad key, quota, unknown model) cancels the whole batch via context cause.
-- Endpoints: browse, status, probe, check-resume, output-name, batch (SSE), cancel, key, settings.
+- Endpoints: browse, status, probe, check-resume, output-name, batch (SSE), cancel, key, settings, models,
+  estimate, shows, show-match.
 - UI options are stored server-side in `<appdata>/SubLETool/settings.json` (`/api/settings`), never in
   localStorage: the port is random, so every run is a new origin with empty storage.
 - App data dir: `%LOCALAPPDATA%\SubLETool` (Windows) / `os.UserConfigDir()/SubLETool`; `migrateAppData` moves the
@@ -95,6 +97,14 @@ which `WindowOptions.IconId` relies on).
 - Estimate (`translate/estimate.go`, `/api/estimate`): token model calibrated on the live benchmark; prices in
   `translate.Prices` (official OpenAI Standard rates, `PricesDate`) — update them when OpenAI changes prices.
   Videos: mkvmerge statistics tags (`NUMBER_OF_FRAMES/BYTES`) from the probe, else duration × 12 cues/min.
+- Show knowledge base (`internal/library`, `server/batch.go`): `/api/show-match` parses the file name (`ParseName`:
+  name before SxxEyy/1x02, minus release tags) and matches normalized aliases (exact = confident, word-overlap =
+  candidates). Batch items carry `show_id` or `show_name` (create) + `show_alias`. A batch runs in stages:
+  resolve shows → extract all videos → one `BuildShowGlossary` per show over all its queued episodes, seeded with the
+  library's relevant entries → `library.AddGlossary` (`Merge`: existing entries win, duplicates by name/rendering/first
+  name dropped) → translate with `Options.Knowledge` (the file uses `Relevant()` entries, no own glossary pass) →
+  `RecordEpisode`. Glossary `name`/`source` must stay in the source language (matching runs on the source text).
+- Live season test: `internal/server/live_test.go` (tag `live`).
 - Live benchmark against the real API: `internal/translate/live_test.go` (build tag `live`, costs money).
 - Resume: `{file}.progress.json` (v2) stores translations per source block, keyed by a fingerprint of the source
   blocks + target language; only untranslated blocks are sent on rerun; deleted on success. Writes are atomic.
