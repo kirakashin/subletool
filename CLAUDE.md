@@ -75,7 +75,8 @@ which `WindowOptions.IconId` relies on).
   mixed queues (`checkSingleKind`) and output collisions (`checkOutputs`), and clamps numeric options.
 - A `translate.ErrFatal` error (bad key, quota, unknown model) cancels the whole batch via context cause.
 - Endpoints: browse, status, probe, check-resume, output-name, batch (SSE), cancel, key, settings, models,
-  estimate, shows, show-match, show (GET/POST), show-delete, show-merge, info, shortcut.
+  estimate, shows, show-match, show (GET/POST), show-delete, show-merge, info, shortcut, preview, preview-save,
+  show-rename.
 - UI options are stored server-side in `<appdata>/SubLETool/settings.json` (`/api/settings`), never in
   localStorage: the port is random, so every run is a new origin with empty storage.
 - App data dir: `%LOCALAPPDATA%\SubLETool` (Windows) / `os.UserConfigDir()/SubLETool`; `migrateAppData` moves the
@@ -110,6 +111,9 @@ which `WindowOptions.IconId` relies on).
   `RecordEpisode`. Glossary `name`/`source` must stay in the source language (matching runs on the source text).
 - Catalog editor (UI dialog `#catalog`, state `C`): edits a working copy, saves via POST /api/show (`library.Update`
   cleans rows, keeps episodes); merge = `library.MergeInto` (target wins). After changes the queue is re-matched.
+- Preview (`server/preview.go`, UI `#preview`, state `P`): source/translation resolved from the picked path (+stream for
+  videos) via `media.OutputPath`/`subs.OutputPath`; edits are row-index → text, saved with `JoinSRT` + BOM atomically.
+  "Replace all" can also call `library.ReplaceRendering` (exact match on character renderings / term translations).
 - Live season test: `internal/server/live_test.go` (tag `live`).
 - Live benchmark against the real API: `internal/translate/live_test.go` (build tag `live`, costs money).
 - Resume: `{file}.progress.json` (v2) stores translations per source block, keyed by a fingerprint of the source

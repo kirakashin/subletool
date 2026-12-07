@@ -159,6 +159,20 @@ table.gl tbody tr:hover{background:transparent}
 .eps span{font-size:12px;padding:2px 8px;border-radius:4px;background:#23272A;color:var(--text2)}
 .cat-empty{color:var(--muted);margin:auto;text-align:center;max-width:420px}
 
+/* Preview: original and translation side by side */
+.pv-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 18px;border-bottom:1px solid var(--line)}
+.pv-tools input:not([type=checkbox]){height:32px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A}
+#pv-search{width:240px}
+.pv-body{flex:1;min-height:0;overflow:auto}
+table.pv{table-layout:fixed;width:100%}
+table.pv td{vertical-align:top;padding:6px 10px;border-bottom:1px solid #222528}
+table.pv tr{cursor:default}
+table.pv tbody tr:hover{background:transparent}
+td.pv-n{width:92px;color:var(--muted);font-size:11px;line-height:15px}
+td.pv-src{color:var(--text2);white-space:pre-wrap;word-break:break-word}
+td.pv-dst textarea{width:100%;box-sizing:border-box;min-height:40px;padding:5px 7px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;resize:vertical;font:inherit;line-height:18px}
+td.pv-dst textarea.changed{border-color:var(--accent);background:#1B2A2B}
+
 @media (max-width:820px){.inspector{display:none}}
 </style>
 </head>
@@ -260,6 +274,26 @@ table.gl tbody tr:hover{background:transparent}
     <span class="hint" id="app-version" style="margin-right:auto"></span>
     <button class="btn" id="btn-defaults">Сбросить</button>
     <button class="btn primary" id="btn-dlg-close">Готово</button>
+  </div>
+</dialog>
+
+<dialog id="preview" class="catalog" aria-labelledby="pv-title">
+  <div class="dlg-head"><span id="pv-title">Перевод</span><span class="spacer"></span>
+    <button class="x" id="pv-x" aria-label="Закрыть">✕</button></div>
+  <div class="pv-tools">
+    <input id="pv-search" placeholder="Поиск в оригинале и переводе…" aria-label="Поиск">
+    <span class="sep" aria-hidden="true"></span>
+    <input id="pv-find" placeholder="Найти в переводе" aria-label="Найти в переводе">
+    <input id="pv-repl" placeholder="Заменить на" aria-label="Заменить на">
+    <label class="check" id="pv-kb-wrap"><input type="checkbox" id="pv-kb" checked> и в базе сериала</label>
+    <button class="btn" id="pv-replace">Заменить всё</button>
+    <span class="hint" id="pv-msg"></span>
+  </div>
+  <div class="pv-body"><table class="pv"><tbody id="pv-rows"></tbody></table></div>
+  <div class="dlg-foot">
+    <span class="hint" id="pv-info" style="margin-right:auto"></span>
+    <button class="btn" id="pv-close">Закрыть</button>
+    <button class="btn primary" id="pv-save" disabled>Сохранить</button>
   </div>
 </dialog>
 
@@ -889,7 +923,9 @@ function renderInspector() {
     }
   }
 
-  const outBox = h('div', {}, h('div', { class: 'label', text: 'Результат' }), h('div', { class: 'mono', id: 'out-name', text: '…' }));
+  const outBox = h('div', {}, h('div', { class: 'label', text: 'Результат' }), h('div', { class: 'mono', id: 'out-name', text: '…' }),
+    h('button', { class: 'btn', id: 'btn-preview', hidden: true, style: 'margin-top:8px', disabled: S.running,
+      onclick: () => openPreview(f) }, 'Открыть перевод — сравнить и поправить'));
   if (ready(f)) parts.push(outBox);
 
   if (f.job === 'failed' && f.msg) parts.push(h('div', {}, h('div', { class: 'label', text: 'Ошибка' }), h('div', { class: 'errbox', text: f.msg })));
@@ -901,17 +937,20 @@ function renderInspector() {
 
   const lang = jobOptions().lang;
   if (ready(f)) {
-    const key = [f.path, f.stream ? f.stream.index : '', lang].join('|');
-    const show = t => { if ($('out-name')) $('out-name').textContent = t; };
+    const key = [f.path, f.stream ? f.stream.index : '', lang, f.job].join('|'); // job: re-check after a run
+    const show = r => {
+      if ($('out-name')) $('out-name').textContent = r.text;
+      if ($('btn-preview')) $('btn-preview').hidden = !r.exists;
+    };
     if (outCache.has(key)) show(outCache.get(key));
     else {
       const my = ++outReq;
       api('/api/output-name', { path: f.path, lang, stream: f.kind === 'video' ? f.stream : null })
         .then(r => {
-          const t = (r.extracted ? 'дорожка → ' + r.extracted + '\n' : '') + 'перевод → ' + r.output;
-          outCache.set(key, t); if (my === outReq) show(t);
+          const v = { text: (r.extracted ? 'дорожка → ' + r.extracted + '\n' : '') + 'перевод → ' + r.output, exists: !!r.exists };
+          outCache.set(key, v); if (my === outReq) show(v);
         })
-        .catch(() => { if (my === outReq) show('рядом с исходным файлом'); });
+        .catch(() => { if (my === outReq) show({ text: 'рядом с исходным файлом', exists: false }); });
     }
   }
   if (f.kind === 'subtitle' && !S.running && f.job !== 'done') {
@@ -1136,6 +1175,97 @@ async function matchShowsFresh(files) {
   await matchShows(files);
 }
 
+// ── Preview: original and translation side by side, editable ──────────────────
+// P.base holds the texts as saved; P.edited maps row index → new text (only real changes).
+const P = { req: null, rows: [], base: [], edited: new Map(), showId: null, lang: '' };
+
+async function openPreview(f) {
+  const lang = jobOptions().lang;
+  const req = { path: f.path, lang, stream: f.kind === 'video' ? f.stream : null };
+  let data;
+  try { data = await api('/api/preview', req); }
+  catch (e) { notice('Не удалось открыть перевод: ' + e.message); return; }
+  Object.assign(P, { req, rows: data.rows, base: data.rows.map(r => r.dst), edited: new Map(), lang,
+    showId: (f.showSel || '').startsWith('id:') ? f.showSel.slice(3) : null });
+  $('pv-title').textContent = data.output;
+  $('pv-info').textContent = 'Оригинал: ' + data.source + ' · строк: ' + data.rows.length +
+    (data.mismatch ? ' · в оригинале другое число строк — сверка может съехать' : '');
+  $('pv-kb-wrap').hidden = !P.showId;
+  $('pv-search').value = ''; $('pv-find').value = ''; $('pv-repl').value = ''; $('pv-msg').textContent = '';
+  renderPreviewRows();
+  updatePreviewState();
+  $('preview').showModal();
+}
+
+function renderPreviewRows() {
+  $('pv-rows').replaceChildren(...P.rows.map((r, i) => {
+    const ta = h('textarea', { 'aria-label': 'Перевод строки ' + r.n, rows: Math.max(2, r.dst.split('\n').length),
+      oninput: e => onPreviewEdit(i, e.target) });
+    ta.value = r.dst;
+    return h('tr', { 'data-i': i },
+      h('td', { class: 'pv-n' }, h('div', { text: '#' + r.n }), h('div', { text: r.time.split(' --> ')[0] })),
+      h('td', { class: 'pv-src', text: r.src }),
+      h('td', { class: 'pv-dst' }, ta));
+  }));
+}
+
+function onPreviewEdit(i, ta) {
+  if (ta.value === P.base[i]) P.edited.delete(i); else P.edited.set(i, ta.value);
+  ta.classList.toggle('changed', P.edited.has(i));
+  updatePreviewState();
+}
+
+function updatePreviewState() {
+  $('pv-save').disabled = P.edited.size === 0;
+  $('pv-save').textContent = P.edited.size ? 'Сохранить (' + P.edited.size + ')' : 'Сохранить';
+}
+
+function filterPreview() {
+  const q = $('pv-search').value.trim().toLowerCase();
+  for (const tr of $('pv-rows').children) {
+    const i = +tr.dataset.i, ta = tr.querySelector('textarea');
+    tr.hidden = !!q && !(P.rows[i].src.toLowerCase().includes(q) || ta.value.toLowerCase().includes(q));
+  }
+}
+
+async function replaceAllPreview() {
+  const from = $('pv-find').value, to = $('pv-repl').value, msg = $('pv-msg');
+  if (!from) { msg.textContent = 'Что заменить?'; return; }
+  let n = 0;
+  for (const tr of $('pv-rows').children) {
+    const i = +tr.dataset.i, ta = tr.querySelector('textarea');
+    if (!ta.value.includes(from)) continue;
+    n += ta.value.split(from).length - 1;
+    ta.value = ta.value.split(from).join(to);
+    onPreviewEdit(i, ta);
+  }
+  msg.textContent = n ? 'Заменено: ' + n + '. Не забудьте сохранить.' : 'Не найдено.';
+  if (n && P.showId && $('pv-kb').checked && to.trim()) {
+    try {
+      const r = await api('/api/show-rename', { show_id: P.showId, lang: P.lang, from, to });
+      msg.textContent += r.changed ? ' В базе сериала поправлено: ' + r.changed + '.' : ' В базе сериала такого написания нет.';
+    } catch (e) { msg.textContent += ' База не обновилась: ' + e.message; }
+  }
+}
+
+async function savePreview() {
+  const edits = [...P.edited].map(([i, text]) => ({ i, text }));
+  try {
+    await api('/api/preview-save', Object.assign({}, P.req, { edits }));
+    for (const [i, text] of P.edited) P.base[i] = text;
+    P.edited.clear();
+    for (const ta of $('pv-rows').querySelectorAll('textarea.changed')) ta.classList.remove('changed');
+    updatePreviewState();
+    $('pv-msg').textContent = '✓ Сохранено строк: ' + edits.length + '.';
+  } catch (e) { $('pv-msg').textContent = 'Не сохранилось: ' + e.message; }
+}
+
+function closePreview() {
+  if (P.edited.size && !confirm('Есть несохранённые правки (' + P.edited.size + '). Закрыть без сохранения?')) return;
+  P.edited.clear();
+  $('preview').close();
+}
+
 // ── Wiring ────────────────────────────────────────────────────────────────────
 $('btn-add').onclick = addFiles;
 $('btn-add2').onclick = addFiles;
@@ -1147,6 +1277,12 @@ $('btn-catalog').onclick = () => openCatalog();
 $('cat-x').onclick = closeCatalog;
 $('catalog').addEventListener('cancel', e => { e.preventDefault(); closeCatalog(); }); // Esc asks before dropping edits
 $('cat-search').addEventListener('input', e => { C.q = e.target.value; renderCatalog(); });
+$('pv-x').onclick = closePreview;
+$('pv-close').onclick = closePreview;
+$('preview').addEventListener('cancel', e => { e.preventDefault(); closePreview(); });
+$('pv-save').onclick = savePreview;
+$('pv-replace').onclick = replaceAllPreview;
+$('pv-search').addEventListener('input', filterPreview);
 $('btn-dlg-close').onclick = () => { saveOptions(); $('settings').close(); };
 $('settings').addEventListener('close', saveOptions);
 $('btn-defaults').onclick = () => { for (const k of ['parallel', 'batch', 'fpar', 'rpm', 'temp']) $(OPT_FIELDS[k]).value = DEFAULTS[k]; saveOptions(); };

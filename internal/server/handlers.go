@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -159,12 +160,15 @@ func (s *Server) handleOutputName(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-	resp := map[string]string{}
+	resp := map[string]any{}
 	if req.Stream != nil {
 		src = media.OutputPath(src, *req.Stream)
 		resp["extracted"] = filepath.Base(src)
 	}
-	resp["output"] = filepath.Base(subs.OutputPath(src, req.Lang))
+	out := subs.OutputPath(src, req.Lang)
+	resp["output"] = filepath.Base(out)
+	_, err = os.Stat(out)
+	resp["exists"] = err == nil // a translation is already there: the UI offers to open it
 	writeJSON(w, resp)
 }
 

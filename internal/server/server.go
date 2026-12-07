@@ -101,6 +101,9 @@ func (s *Server) Serve() error {
 	mux.HandleFunc("/api/show-merge", s.handleShowMerge)
 	mux.HandleFunc("/api/info", s.handleInfo)
 	mux.HandleFunc("/api/shortcut", s.handleShortcut)
+	mux.HandleFunc("/api/preview", s.handlePreview)
+	mux.HandleFunc("/api/preview-save", s.handlePreviewSave)
+	mux.HandleFunc("/api/show-rename", s.handleShowRename)
 
 	srv := &http.Server{
 		Handler:     s.guard(mux),

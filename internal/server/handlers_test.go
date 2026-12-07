@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -8,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kirakashin/subletool/internal/library"
 )
 
 func TestCheckSingleKind(t *testing.T) {
@@ -186,5 +189,65 @@ func TestCatalogAPI(t *testing.T) {
 	}
 	if _, body := call("GET", "/api/shows", ""); !strings.Contains(body, `"shows":[]`) {
 		t.Errorf("catalog after delete: %s", body)
+	}
+}
+
+func TestPreviewAndSave(t *testing.T) {
+	s := startTestServer(t)
+	s.SetConfigDir(t.TempDir())
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	resp, _ := c.Get(s.URL())
+	resp.Body.Close()
+	call := func(path, body string) (int, string) {
+		req, _ := http.NewRequest("POST", base(s)+path, strings.NewReader(body))
+		req.Header.Set("Origin", base(s))
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "Show.S01E01.eng.srt")
+	os.WriteFile(src, []byte("1\n00:00:01,000 --> 00:00:02,000\nHi, Edgar!\n\n2\n00:00:03,000 --> 00:00:04,000\nBye\n"), 0644)
+	s.allowPaths([]string{src})
+	js := func(v string) string { b, _ := json.Marshal(v); return string(b) }
+
+	if code, _ := call("/api/preview", `{"path":`+js(src)+`,"lang":"Russian"}`); code != 404 {
+		t.Errorf("no translation yet: %d", code)
+	}
+	out := filepath.Join(dir, "Show.S01E01.ru.srt")
+	os.WriteFile(out, []byte("\xEF\xBB\xBF1\r\n00:00:01,000 --> 00:00:02,000\r\nПривет, Эдгард!\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nПока\r\n"), 0644)
+	code, body := call("/api/preview", `{"path":`+js(src)+`,"lang":"Russian"}`)
+	if code != 200 || !strings.Contains(body, "Hi, Edgar!") || !strings.Contains(body, "Привет, Эдгард!") {
+		t.Fatalf("preview: %d %s", code, body)
+	}
+	if code, body := call("/api/preview-save", `{"path":`+js(src)+`,"lang":"Russian","edits":[{"i":0,"text":" Привет, Эдгар! \r\nНу что?"}]}`); code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	raw, _ := os.ReadFile(out)
+	want := "\xEF\xBB\xBF1\r\n00:00:01,000 --> 00:00:02,000\r\nПривет, Эдгар!\r\nНу что?\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nПока\r\n"
+	if string(raw) != want {
+		t.Errorf("saved file:\n%q\nwant\n%q", raw, want)
+	}
+	if code, _ := call("/api/preview-save", `{"path":`+js(src)+`,"lang":"Russian","edits":[{"i":5,"text":"x"}]}`); code != 400 {
+		t.Errorf("out-of-range edit: %d", code)
+	}
+	other := filepath.Join(dir, "Other.srt")
+	if code, _ := call("/api/preview", `{"path":`+js(other)+`,"lang":"Russian"}`); code != 403 {
+		t.Errorf("unpicked file: %d", code)
+	}
+
+	lib := s.library()
+	sh, _ := lib.Create("Show", "")
+	lib.AddGlossary(sh.ID, "ru", library.Glossary{Characters: []library.Character{{Name: "Edgar", Rendering: "Эдгард"}}})
+	if code, body := call("/api/show-rename", `{"show_id":"`+sh.ID+`","lang":"Russian","from":"Эдгард","to":"Эдгар"}`); code != 200 || !strings.Contains(body, `"changed":1`) {
+		t.Errorf("rename: %d %s", code, body)
+	}
+	if k, _ := lib.Knowledge(sh.ID, "ru"); k.Glossary.Characters[0].Rendering != "Эдгар" {
+		t.Errorf("library not updated: %+v", k.Glossary)
 	}
 }

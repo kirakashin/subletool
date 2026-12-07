@@ -476,6 +476,44 @@ func (l *Library) MergeInto(from, into string) (*Show, error) {
 	return dst, os.Remove(l.path(from))
 }
 
+// ReplaceRendering changes how a name or term is written in lang: every character whose
+// rendering is exactly from, and every term translated as from, becomes to.
+// It returns how many entries changed.
+func (l *Library) ReplaceRendering(id, lang, from, to string) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	from, to = strings.TrimSpace(from), strings.TrimSpace(to)
+	if from == "" || to == "" {
+		return 0, errors.New("пустая замена")
+	}
+	s, err := l.load(id)
+	if err != nil {
+		return 0, err
+	}
+	k := s.Langs[lang]
+	if k == nil {
+		return 0, nil
+	}
+	n := 0
+	for i := range k.Glossary.Characters {
+		if k.Glossary.Characters[i].Rendering == from {
+			k.Glossary.Characters[i].Rendering = to
+			n++
+		}
+	}
+	for i := range k.Glossary.Terms {
+		if k.Glossary.Terms[i].Translation == from {
+			k.Glossary.Terms[i].Translation = to
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	k.Updated = time.Now()
+	return n, l.save(s)
+}
+
 // ── Matching file names to shows ─────────────────────────────────────────────
 
 var (
