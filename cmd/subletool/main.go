@@ -40,7 +40,11 @@ func main() {
 		return
 	}
 	windowMode := !*browser && !*noBrowser
+	if windowMode && activateExisting() {
+		return // the open SubLETool window was brought to the front
+	}
 	migrateAppData()
+	server.Version = version
 
 	// Without a console (double-click on a GUI build) logs go to a file for troubleshooting.
 	if !hasConsole {
@@ -71,7 +75,7 @@ func main() {
 	}()
 
 	if windowMode {
-		err := runWindow(url)
+		err := runWindow(url, srv.Busy)
 		if err == nil {
 			shutdown(srv) // window closed
 			return

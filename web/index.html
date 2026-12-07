@@ -247,8 +247,17 @@ table.gl tbody tr:hover{background:transparent}
         <div class="f"><label for="opt-temp">Температура (пусто = по умолчанию)</label><input type="number" id="opt-temp" min="0" max="2" step="0.05" placeholder="0.2"></div>
       </div>
     </div>
+    <div id="shortcuts" hidden>
+      <div class="label">Ярлыки</div>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="btn" id="btn-sc-start">В меню «Пуск»</button>
+        <button class="btn" id="btn-sc-desk">На рабочий стол</button>
+      </div>
+      <div class="hint" id="sc-msg" style="margin-top:6px">Ярлык ведёт к этому subletool.exe — если переложите программу, создайте заново.</div>
+    </div>
   </div>
   <div class="dlg-foot">
+    <span class="hint" id="app-version" style="margin-right:auto"></span>
     <button class="btn" id="btn-defaults">Сбросить</button>
     <button class="btn primary" id="btn-dlg-close">Готово</button>
   </div>
@@ -945,6 +954,23 @@ async function saveKey() {
 }
 function openSettings() { $('key-msg').textContent = ''; $('settings').showModal(); }
 
+// What this system offers (shortcuts are Windows-only) and the app version.
+async function loadInfo() {
+  try {
+    const i = await api('/api/info');
+    $('app-version').textContent = 'SubLETool ' + i.version;
+    $('shortcuts').hidden = !i.shortcuts;
+  } catch (_) {}
+}
+async function makeShortcut(where) {
+  const msg = $('sc-msg');
+  msg.textContent = 'Создаю…';
+  try {
+    const r = await api('/api/shortcut', { where });
+    msg.textContent = '✓ Готово: ' + r.path;
+  } catch (e) { msg.textContent = 'Не получилось: ' + e.message; }
+}
+
 // ── Catalog: view and edit the show knowledge base ────────────────────────────
 const LANG_NAMES = { ru: 'Русский', en: 'Английский', uk: 'Украинский', de: 'Немецкий', fr: 'Французский', es: 'Испанский',
   it: 'Итальянский', pt: 'Португальский', pl: 'Польский', ja: 'Японский', ko: 'Корейский', zh: 'Китайский' };
@@ -1160,6 +1186,9 @@ render();
 loadShows();
 loadOptions().then(renderInspector);
 loadKey().then(src => { if (src === 'none') openSettings(); });
+loadInfo();
+$('btn-sc-start').onclick = () => makeShortcut('startmenu');
+$('btn-sc-desk').onclick = () => makeShortcut('desktop');
 attachToRunningJob();
 </script>
 </body>

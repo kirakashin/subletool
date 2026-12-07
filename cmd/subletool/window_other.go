@@ -11,7 +11,11 @@ import (
 // The native window is Windows-only for now; elsewhere SubLETool runs in the browser.
 const windowSupported = false
 
-func runWindow(string) error { return errors.New("app window is not supported on this OS yet") }
+func runWindow(string, func() bool) error {
+	return errors.New("app window is not supported on this OS yet")
+}
+
+func activateExisting() bool { return false }
 
 func attachParentConsole() bool { return true }
 

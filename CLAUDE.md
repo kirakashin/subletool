@@ -51,6 +51,10 @@ which `WindowOptions.IconId` relies on).
 - Release Windows builds use the GUI subsystem: `attachParentConsole` reconnects stdout to the launching terminal;
   with no console (Explorer), logs go to `%LOCALAPPDATA%\SubLETool\subletool.log` and fatal errors to a message box.
 - File dialogs are attached to the window (`platform.SetDialogOwner`) so they open modal on top of it.
+- `winextras_windows.go`: single instance (named mutex `Local\SubLETool.window`; a second window-mode start finds the
+  window titled "SubLETool", restores/activates it and exits), close confirmation while `Server.Busy()` (window-proc
+  subclass on WM_CLOSE), window placement saved to `<appdata>/window.json` on close and restored if still on a monitor.
+- Shortcuts: `platform.CreateShortcut` (WScript.Shell via PowerShell, paths passed in env vars) ← `/api/shortcut`.
 
 - Everything must build with `CGO_ENABLED=0` for windows/linux/darwin × amd64/arm64 (CI checks via GoReleaser snapshot).
 - `.syso` files must keep the `_windows_<arch>` suffix, otherwise they get linked into non-Windows builds and break them.
@@ -71,7 +75,7 @@ which `WindowOptions.IconId` relies on).
   mixed queues (`checkSingleKind`) and output collisions (`checkOutputs`), and clamps numeric options.
 - A `translate.ErrFatal` error (bad key, quota, unknown model) cancels the whole batch via context cause.
 - Endpoints: browse, status, probe, check-resume, output-name, batch (SSE), cancel, key, settings, models,
-  estimate, shows, show-match, show (GET/POST), show-delete, show-merge.
+  estimate, shows, show-match, show (GET/POST), show-delete, show-merge, info, shortcut.
 - UI options are stored server-side in `<appdata>/SubLETool/settings.json` (`/api/settings`), never in
   localStorage: the port is random, so every run is a new origin with empty storage.
 - App data dir: `%LOCALAPPDATA%\SubLETool` (Windows) / `os.UserConfigDir()/SubLETool`; `migrateAppData` moves the

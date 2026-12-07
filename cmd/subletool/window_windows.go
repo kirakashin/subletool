@@ -22,7 +22,8 @@ const windowSupported = true
 var errNoWebView2 = errors.New("Microsoft Edge WebView2 Runtime is not available")
 
 // runWindow shows the UI at url in a native window and blocks until it is closed.
-func runWindow(url string) error {
+// busy reports a running job: closing then asks for confirmation.
+func runWindow(url string, busy func() bool) error {
 	width, height := windowSize()
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus: true,
@@ -41,6 +42,8 @@ func runWindow(url string) error {
 	defer w.Destroy()
 	hwnd := uintptr(w.Window())
 	styleTitleBar(hwnd)
+	restorePlacement(hwnd)
+	hookClose(hwnd, busy)
 	platform.SetDialogOwner(hwnd) // file dialogs become modal to this window
 	w.Navigate(url)
 	w.Run()
