@@ -3,7 +3,7 @@
 **English** · [Русский](README.ru.md)
 
 **Sub**title **L**anguage **E**xchange **Tool**: extracts subtitles from video files and translates them with the OpenAI API.
-One executable, no installer. It opens in its own window on Windows and in your browser on macOS and Linux.
+One executable, no installer. It opens in its own window on Windows and macOS, and in your browser on Linux.
 
 > The interface is currently in Russian only. An English version is planned. You can translate **into any language**.
 
@@ -31,27 +31,31 @@ Everything it needs is inside, including `ffmpeg`. On an ARM computer, take `win
 
 If you already have `ffmpeg` in `PATH`, the much smaller archive without `_full` is enough.
 
-**macOS and Linux:** download the archive for your system, unpack it and run `subletool`. To work with videos, install `ffmpeg`
-(`brew install ffmpeg` or `sudo apt install ffmpeg`). Subtitle files don't need it.
+**macOS 12 or later:** download `subletool_…_macos.zip`, unpack it and move `SubLETool.app` to Applications.
+It runs on both Apple silicon and Intel, and `ffmpeg` is inside.
+
+**Linux:** download the archive for your system, unpack it and run `subletool`. To work with videos, install `ffmpeg`
+(`sudo apt install ffmpeg`). Subtitle files don't need it.
 
 On first launch, enter your OpenAI API key.
 
 The builds are not code-signed, so the system may warn you on first launch:
 
 - **Windows:** if SmartScreen appears, choose "More info" → "Run anyway".
-- **macOS:** run `xattr -d com.apple.quarantine ./subletool`, then `./subletool`.
+- **macOS:** open the app once and close the warning with "Done" (not "Move to Trash"). Then go to System Settings → Privacy & Security,
+  scroll down to the message about SubLETool, click "Open Anyway" and confirm. This is needed once per downloaded version.
 
-You can compare your download with `checksums.txt` in the release, or [build it yourself](#build-from-source).
+You can compare your download with `checksums.txt` (`checksums_macos.txt` for the Mac app) in the release, or [build it yourself](#build-from-source).
 
 ### Updates
 
 The app tells you when a new version is out. On Windows, the "Обновить" (Update) button downloads it, checks its checksum and restarts the app.
 Elsewhere it opens the release page.
 
-### macOS and Linux
+### Linux
 
 These builds are **experimental**: they are built automatically but haven't been tried by hand on real machines.
-On Linux the file dialog needs `zenity` or `kdialog`.
+The file dialog needs `zenity` or `kdialog`.
 
 ## OpenAI key and cost
 
@@ -77,7 +81,7 @@ These figures use OpenAI prices as of 2 December 2026. Larger models can cost 20
 ## Command line
 
 ```
-subletool                 # Windows: app window; macOS/Linux: browser
+subletool                 # Windows: app window; otherwise: browser
 subletool -browser        # use the browser instead of the window
 subletool -no-browser     # only print the link
 subletool -port 8080      # fixed port instead of a random one
@@ -86,13 +90,17 @@ subletool -version
 
 On Windows, logs are written to `%LOCALAPPDATA%\SubLETool\subletool.log` when there is no console.
 
+On macOS these options work with `SubLETool.app/Contents/MacOS/subletool`, or with the plain `darwin` archives, which have no window and no `ffmpeg`.
+The app's log is `~/Library/Application Support/SubLETool/subletool.log`.
+
 ## Build from source
 
 You need Go (see `go.mod` for the version).
 
 ```sh
 .\build.ps1                             # Windows: icon + window without a console
-go build -o subletool ./cmd/subletool   # macOS / Linux
+bash scripts/build-mac-app.sh           # macOS: dist/SubLETool.app; needs Xcode command line tools, builds ffmpeg the first time
+go build -o subletool ./cmd/subletool   # Linux, or a command-line program for macOS
 go test ./...
 ```
 

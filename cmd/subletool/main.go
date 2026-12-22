@@ -1,5 +1,5 @@
 // Command subletool starts the local SubLETool server and shows the UI —
-// in a native window on Windows, in the default browser elsewhere or with -browser.
+// in a native window on Windows and in SubLETool.app on macOS, in the default browser elsewhere or with -browser.
 package main
 
 //go:generate go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64,arm64 --manifest gui --icon ../../assets/icon.png --product-name SubLETool --file-description "SubLETool" --out rsrc

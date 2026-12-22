@@ -8,10 +8,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/ncruces/zenity"
+
+	"github.com/kirakashin/subletool/internal/platform"
 )
 
 // The app window on macOS: AppKit + WKWebView called through purego, so darwin builds
@@ -59,6 +63,22 @@ func goString(s objc.ID) string {
 	return objc.Send[string](s, sel("UTF8String"))
 }
 
+// callBlock calls a block that came from the system. purego's own Block.Invoke knows only blocks
+// made in Go and panics on others, so take the function pointer from the block itself (its layout
+// is a stable ABI). The first argument is the block; bools are 0/1.
+func callBlock(b objc.Block, args ...uintptr) {
+	type layout struct {
+		isa             uintptr
+		flags, reserved int32
+		invoke          uintptr
+	}
+	if b == 0 {
+		return
+	}
+	l := *(**layout)(unsafe.Pointer(&b))
+	purego.SyscallN(l.invoke, append([]uintptr{uintptr(b)}, args...)...)
+}
+
 // runWindow shows the UI at link in a native window. Quitting ends the process inside AppKit
 // (after beforeExit), so it returns only when the window could not be opened.
 // busy reports a running job: closing then asks for confirmation.
@@ -84,6 +104,9 @@ func runWindow(link string, busy func() bool) error {
 	delegate := objc.ID(delegateClass).Send(sel("new")) // never released: lives as long as the app
 	app.Send(sel("setDelegate:"), delegate)
 	buildMenu(app)
+	platform.SetFilePicker(func(title string, exts []string) ([]string, error) {
+		return pickFiles(delegate, title, exts), nil
+	})
 
 	// titled | closable | miniaturizable | resizable
 	const style = 1 | 2 | 4 | 8
@@ -147,37 +170,42 @@ func registerDelegate(app objc.ID, host string, busy func() bool) (objc.Class, e
 				beforeExit()
 			}
 		}},
+		{Cmd: sel("subletoolPickFiles:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) { picker.run() }},
 		{Cmd: sel("applicationSupportsSecureRestorableState:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID) bool { return true }},
 
 		{Cmd: sel("webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:"),
 			Fn: func(_ objc.ID, _ objc.SEL, _, message, _ objc.ID, done objc.Block) {
 				showAlert("SubLETool", goString(message), "OK", "", nil)
-				done.Invoke()
+				callBlock(done)
 			}},
 		{Cmd: sel("webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:"),
 			Fn: func(_ objc.ID, _ objc.SEL, _, message, _ objc.ID, done objc.Block) {
 				ok, _ := showAlert("SubLETool", goString(message), "OK", "Отмена", nil)
-				done.Invoke(ok)
+				answer := uintptr(0)
+				if ok {
+					answer = 1
+				}
+				callBlock(done, answer)
 			}},
 		{Cmd: sel("webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:"),
 			Fn: func(_ objc.ID, _ objc.SEL, _, message, text, _ objc.ID, done objc.Block) {
 				initial := goString(text)
 				ok, entered := showAlert("SubLETool", goString(message), "OK", "Отмена", &initial)
 				if !ok {
-					done.Invoke(objc.ID(0))
+					callBlock(done, 0)
 					return
 				}
-				done.Invoke(nsString(entered))
+				callBlock(done, uintptr(nsString(entered)))
 			}},
 		// Only the app's own page may load: a file dropped on the window must not replace it.
 		{Cmd: sel("webView:decidePolicyForNavigationAction:decisionHandler:"),
 			Fn: func(_ objc.ID, _ objc.SEL, _, action objc.ID, decide objc.Block) {
 				target := goString(action.Send(sel("request")).Send(sel("URL")).Send(sel("absoluteString")))
-				allow := 0
+				allow := uintptr(0) // WKNavigationActionPolicyCancel
 				if u, err := url.Parse(target); err == nil && u.Scheme == "http" && u.Host == host {
 					allow = 1
 				}
-				decide.Invoke(allow)
+				callBlock(decide, allow)
 			}},
 		{Cmd: sel("webView:didFailProvisionalNavigation:withError:"),
 			Fn: func(_ objc.ID, _ objc.SEL, _, _, err objc.ID) {
@@ -188,6 +216,38 @@ func registerDelegate(app objc.ID, host string, busy func() bool) (objc.Class, e
 			web.Send(sel("reload"))
 		}},
 	})
+}
+
+// picker hands one request at a time from a server goroutine to the main thread.
+var picker struct {
+	sync.Mutex
+	run func()
+}
+
+// pickFiles shows the open panel over the app and returns the chosen paths (nil if cancelled).
+// It is called from server goroutines, while AppKit works only on the main thread.
+func pickFiles(delegate objc.ID, title string, exts []string) (paths []string) {
+	picker.Lock()
+	defer picker.Unlock()
+	picker.run = func() {
+		types := class("NSMutableArray").Send(sel("array"))
+		for _, e := range exts {
+			types.Send(sel("addObject:"), nsString(strings.TrimPrefix(e, ".")))
+		}
+		panel := class("NSOpenPanel").Send(sel("openPanel"))
+		panel.Send(sel("setMessage:"), nsString(title))
+		panel.Send(sel("setAllowsMultipleSelection:"), true)
+		panel.Send(sel("setAllowedFileTypes:"), types)
+		if objc.Send[int](panel, sel("runModal")) != 1 { // NSModalResponseOK
+			return
+		}
+		urls := panel.Send(sel("URLs"))
+		for i := range objc.Send[int](urls, sel("count")) {
+			paths = append(paths, goString(urls.Send(sel("objectAtIndex:"), i).Send(sel("path"))))
+		}
+	}
+	delegate.Send(sel("performSelectorOnMainThread:withObject:waitUntilDone:"), sel("subletoolPickFiles:"), objc.ID(0), true)
+	return paths
 }
 
 // showAlert runs a modal panel; with input it has a text field holding *input at first.

@@ -26,7 +26,7 @@ src="$tmp/ffmpeg-$VERSION"
 options=(
   --disable-autodetect --enable-zlib
   --disable-doc --disable-debug --disable-ffplay --disable-network --disable-x86asm
-  --disable-encoders --enable-encoder=ass,ssa,srt,subrip,webvtt,text,mov_text
+  --disable-encoders --enable-encoder=ass,ssa,srt,subrip,webvtt,text,movtext
   --disable-muxers --enable-muxer=ass,srt,webvtt,matroska,mp4,null
 )
 for arch in arm64 x86_64; do
