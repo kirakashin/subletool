@@ -1,0 +1,31 @@
+name: tmp mac dialogs
+on: { push: { branches: ["macos-**"] } }
+permissions: { contents: read }
+jobs:
+  dialogs:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: |
+          mkdir -p out
+          echo "{\"Replace\":{\"$PWD/web/index.html\":\"$PWD/tmpci/index.html\"}}" > ov.json
+          CGO_ENABLED=0 go build -overlay ov.json -o dlg ./cmd/subletool
+          TERM=xterm ./dlg -browser=false > out/log.txt 2>&1 & 
+          key() { osascript -e "tell application \"System Events\" to $1" || true; sleep 1.5; }
+          sleep 7; screencapture -x out/1.png
+          key 'key code 36'; screencapture -x out/2.png
+          key 'key code 36'; key 'key code 53'; screencapture -x out/4.png
+          key 'keystroke "-6x"'; key 'key code 36'; screencapture -x out/5.png
+          cat out/log.txt; pkill dlg || true
+      - name: Intel build under Rosetta
+        run: |
+          CGO_ENABLED=0 GOARCH=amd64 go build -o x86 ./cmd/subletool
+          arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license || true
+          TERM=xterm arch -x86_64 ./x86 -browser=false > out/x86.txt 2>&1 &
+          sleep 12; screencapture -x out/x86.png; cat out/x86.txt; pkill x86 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: dialogs, path: out }

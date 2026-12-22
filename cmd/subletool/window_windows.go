@@ -19,6 +19,11 @@ func init() { runtime.LockOSThread() }
 
 const windowSupported = true
 
+const selfUpdateSupported = true
+
+// windowHint tells how to get the window when it could not be opened.
+const windowHint = "\nTo get the app window, install the WebView2 Runtime from microsoft.com."
+
 var errNoWebView2 = errors.New("Microsoft Edge WebView2 Runtime is not available")
 
 // runWindow shows the UI at url in a native window and blocks until it is closed.

@@ -3,6 +3,7 @@ module github.com/kirakashin/subletool
 go 1.25.0
 
 require (
+	github.com/ebitengine/purego v0.11.3
 	github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
 	github.com/ncruces/zenity v0.10.15
 	golang.org/x/text v0.40.0

@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest] # macOS runners: rarely scheduled on private repos; darwin is still cross-built below
+        os: [ubuntu-latest, windows-latest] # macOS: see macos-app.yml
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

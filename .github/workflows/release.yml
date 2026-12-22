@@ -10,6 +10,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.notes.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,8 +21,10 @@ jobs:
           go-version-file: go.mod
       - run: go test ./...
       - name: Release notes from CHANGELOG.md
+        id: notes
         run: |
           v="${GITHUB_REF_NAME#v}"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
           awk -v v="$v" '/^## \[/ { p = index($0, "[" v "]") > 0; next } p' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
             echo "::error::CHANGELOG.md has no section for [$v]"; exit 1
@@ -33,3 +37,12 @@ jobs:
           args: release --clean --release-notes ${{ runner.temp }}/notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  macos:
+    needs: release
+    uses: ./.github/workflows/macos-app.yml
+    permissions:
+      contents: write
+    with:
+      version: ${{ needs.release.outputs.version }}
+      tag: ${{ github.ref_name }}

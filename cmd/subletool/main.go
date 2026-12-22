@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -27,6 +28,12 @@ var version = "dev"
 
 // hasConsole is false for a GUI build started from Explorer: errors then go to a message box.
 var hasConsole bool
+
+// beforeExit stops the server when the window system ends the process itself (macOS)
+// instead of returning from runWindow.
+var beforeExit func()
+
+var errUnsupported = errors.ErrUnsupported
 
 func main() {
 	hasConsole = attachParentConsole()
@@ -79,10 +86,11 @@ func main() {
 	if windowMode {
 		var restart atomic.Bool
 		exe, exeErr := os.Executable()
-		if exeErr == nil {
+		if exeErr == nil && selfUpdateSupported {
 			go cleanUpdate(exe)
 			srv.EnableSelfUpdate(exe, func() { restart.Store(true); closeWindow() })
 		}
+		beforeExit = func() { shutdown(srv) }
 		err := runWindow(url, srv.Busy)
 		if err == nil { // window closed
 			shutdown(srv)
@@ -96,8 +104,7 @@ func main() {
 		}
 		srv.EnableSelfUpdate("", nil) // the browser fallback has no window to close and reopen
 		log.Printf("app window unavailable: %v — falling back to the browser", err)
-		showError("SubLETool", fmt.Sprintf("%v.\n\nSubLETool will open in your browser instead.\n"+
-			"To get the app window, install the WebView2 Runtime from microsoft.com.", err))
+		showError("SubLETool", fmt.Sprintf("%v.\n\nSubLETool will open in your browser instead.%s", err, windowHint))
 	}
 
 	if hasConsole {
