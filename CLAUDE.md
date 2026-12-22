@@ -82,7 +82,7 @@ which `WindowOptions.IconId` relies on).
   estimate, shows, show-match, show (GET/POST), show-delete, show-merge, info, shortcut, preview, preview-save,
   show-rename, update, update-install, update-page.
 - Self-update (`internal/update`, `server/update.go`, UI state `U`): GitHub is asked at most once a day (cache in
-  `<appdata>/update.json`). Installing works only in window mode on Windows (`EnableSelfUpdate`): the plain zip → sha256 from
+  `<appdata>/update.json`); if its API fails (60 anonymous requests/h per IP), the `releases/latest` redirect gives the version. Installing works only in window mode on Windows (`EnableSelfUpdate`): the plain zip → sha256 from
   checksums.txt → exe renamed to `.old`, new one put in place → window closed → `relaunch`. Only subletool.exe is replaced, so a
   release that needs a newer bundled ffmpeg must say so. Asset names in `.goreleaser.yaml` are part of this contract.
 - UI options are stored server-side in `<appdata>/SubLETool/settings.json` (`/api/settings`), never in

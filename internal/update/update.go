@@ -46,7 +46,47 @@ func PageURL(version string) string {
 }
 
 // Latest asks GitHub for the latest release (drafts and pre-releases are not returned).
+// The API allows 60 anonymous requests an hour per IP, which a shared VPN or office address uses up
+// quickly, so when it fails the version is taken from where the releases/latest page redirects to.
 func Latest(ctx context.Context, current string) (*Release, error) {
+	r, err := latestFromAPI(ctx, current)
+	if err == nil {
+		return r, nil
+	}
+	if r, err2 := latestFromPage(ctx, current); err2 == nil {
+		return r, nil
+	}
+	return nil, err
+}
+
+func latestFromPage(ctx context.Context, current string) (*Release, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, siteURL+"latest", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "SubLETool/"+current)
+	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body.Close()
+	version, ok := strings.CutPrefix(resp.Header.Get("Location"), siteURL+"tag/v")
+	if _, valid := parse(version); !ok || !valid {
+		return nil, fmt.Errorf("releases/latest: HTTP %d, Location %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	r := &Release{Version: version, Assets: map[string]string{}}
+	for _, name := range []string{checksumFile, zipName(version, "amd64"), zipName(version, "arm64")} {
+		r.Assets[name] = siteURL + "download/v" + version + "/" + name
+	}
+	return r, nil
+}
+
+func zipName(version, arch string) string {
+	return fmt.Sprintf("subletool_%s_windows_%s.zip", version, arch)
+}
+
+func latestFromAPI(ctx context.Context, current string) (*Release, error) {
 	body, err := get(ctx, apiURL, current, 4<<20)
 	if err != nil {
 		return nil, err
@@ -124,7 +164,7 @@ func Writable(exe string) bool {
 
 // Download returns the new program for windows/arch after checking the archive's SHA-256.
 func Download(ctx context.Context, r *Release, arch, current string) ([]byte, error) {
-	name := fmt.Sprintf("subletool_%s_windows_%s.zip", r.Version, arch)
+	name := zipName(r.Version, arch)
 	zipURL, sumsURL := r.Assets[name], r.Assets[checksumFile]
 	if zipURL == "" || sumsURL == "" {
 		return nil, fmt.Errorf("в релизе %s нет файла %s или %s", r.Version, name, checksumFile)

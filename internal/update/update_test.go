@@ -30,6 +30,9 @@ func TestNewer(t *testing.T) {
 	}
 }
 
+// latestPage is where the fake releases/latest redirects to.
+var latestPage string
+
 // fakeGitHub serves one release 9.9.9 whose zip holds exe; sum overrides the checksum.
 func fakeGitHub(t *testing.T, exe []byte, sum string) {
 	t.Helper()
@@ -49,6 +52,10 @@ func fakeGitHub(t *testing.T, exe []byte, sum string) {
 		fmt.Fprintf(w, `{"tag_name":"v9.9.9","assets":[{"name":%q,"browser_download_url":%q},
 			{"name":"checksums.txt","browser_download_url":%q},
 			{"name":"evil","browser_download_url":"https://example.com/evil"}]}`, name, dl+name, dl+"checksums.txt")
+	})
+	latestPage = srv.URL + "/releases/tag/v9.9.9"
+	mux.HandleFunc("/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, latestPage, http.StatusFound)
 	})
 	mux.HandleFunc("/releases/download/v9.9.9/checksums.txt", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(w, "%s  other.zip\n%s  %s\n", strings.Repeat("0", 64), sum, name)
@@ -74,6 +81,24 @@ func TestDownload(t *testing.T) {
 	}
 	if _, err := Download(ctx, r, "arm64", "0.1.0"); err == nil {
 		t.Error("missing architecture: want an error")
+	}
+}
+
+// The API is out of requests: the version comes from the releases/latest redirect.
+func TestLatestWithoutAPI(t *testing.T) {
+	ctx := context.Background()
+	fakeGitHub(t, []byte("MZ new"), "")
+	apiURL = siteURL + "no-such-api"
+	r, err := Latest(ctx, "0.1.0")
+	if err != nil || r.Version != "9.9.9" {
+		t.Fatalf("Latest = %+v, %v", r, err)
+	}
+	if got, err := Download(ctx, r, "amd64", "0.1.0"); err != nil || string(got) != "MZ new" {
+		t.Errorf("Download = %q, %v", got, err)
+	}
+	latestPage = "https://example.com/releases/tag/v9.9.9"
+	if r, err := Latest(ctx, "0.1.0"); err == nil {
+		t.Errorf("foreign redirect accepted: %+v", r)
 	}
 }
 
