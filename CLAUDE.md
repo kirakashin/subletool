@@ -21,11 +21,13 @@ internal/server/      HTTP server, security guard, SSE job runner, handlers
 internal/platform/    native file dialog (ncruces/zenity), open browser (open_<os>.go)
 internal/library/     show knowledge base: <appdata>/library/<show>.json (aliases, per-language glossary + episodes)
 internal/apikey/      OPENAI_API_KEY → ~/.openai_key
+internal/update/       GitHub Releases: latest version, verified download, replacing the running exe
 internal/events/      Event/Sink: what jobs emit, what the server streams
 web/index.html        the whole UI (Russian, vanilla JS, no build step), embedded via //go:embed.
                       Layout: toolbar / queue table / inspector / log drawer. State in `S`; one render().
                       Job state machine: streamJob → finishJob (always) or waitForServer (stream lost);
                       events from a stale stream are ignored by S.jobId. Options persisted in localStorage.
+docs/                 README screenshots (demo data, never real file names or keys)
 assets/               icon.svg (source: faceted walrus), icon.png (1024 px render of it, used for the exe icon)
 archive/              legacy PS scripts + old CLI — local only, git-ignored, has its own go.mod
 ```
@@ -58,6 +60,8 @@ which `WindowOptions.IconId` relies on).
 
 - Everything must build with `CGO_ENABLED=0` for windows/linux/darwin × amd64/arm64 (CI checks via GoReleaser snapshot).
 - `.syso` files must keep the `_windows_<arch>` suffix, otherwise they get linked into non-Windows builds and break them.
+- ffmpeg/ffprobe: `media.findTool` takes `<exe dir>/ffmpeg/` first, then PATH. Windows releases come in two archives: plain and
+  `_full` (with ffmpeg, pinned by version + sha256 in `scripts/fetch-ffmpeg.sh`; LGPL builds only, never GPL).
 - Release: tag `vX.Y.Z` → `.github/workflows/release.yml` → GoReleaser; release notes = the `## [X.Y.Z]` section of CHANGELOG.md
   (the workflow fails if that section is missing).
 
@@ -76,7 +80,11 @@ which `WindowOptions.IconId` relies on).
 - A `translate.ErrFatal` error (bad key, quota, unknown model) cancels the whole batch via context cause.
 - Endpoints: browse, status, probe, check-resume, output-name, batch (SSE), cancel, key, settings, models,
   estimate, shows, show-match, show (GET/POST), show-delete, show-merge, info, shortcut, preview, preview-save,
-  show-rename.
+  show-rename, update, update-install, update-page.
+- Self-update (`internal/update`, `server/update.go`, UI state `U`): GitHub is asked at most once a day (cache in
+  `<appdata>/update.json`). Installing works only in window mode on Windows (`EnableSelfUpdate`): the plain zip → sha256 from
+  checksums.txt → exe renamed to `.old`, new one put in place → window closed → `relaunch`. Only subletool.exe is replaced, so a
+  release that needs a newer bundled ffmpeg must say so. Asset names in `.goreleaser.yaml` are part of this contract.
 - UI options are stored server-side in `<appdata>/SubLETool/settings.json` (`/api/settings`), never in
   localStorage: the port is random, so every run is a new origin with empty storage.
 - App data dir: `%LOCALAPPDATA%\SubLETool` (Windows) / `os.UserConfigDir()/SubLETool`; `migrateAppData` moves the

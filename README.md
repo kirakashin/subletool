@@ -1,57 +1,103 @@
 # SubLETool
 
-**Sub**title **L**anguage **E**xchange **Tool** — «саблезуб» для субтитров.
+**English** · [Русский](README.ru.md)
 
-Извлекает субтитры из видео и переводит их через OpenAI API. Один исполняемый файл.
-На Windows открывается собственным окном (WebView2), на macOS и Linux — в браузере.
+**Sub**title **L**anguage **E**xchange **Tool**: extracts subtitles from video files and translates them with the OpenAI API.
+One executable, no installer. It opens in its own window on Windows and in your browser on macOS and Linux.
 
-- Извлечение дорожек субтитров из MKV/MP4/… через `ffmpeg` (SRT, ASS/SSA, WebVTT, PGS, VobSub)
-- Перевод SRT / VTT / ASS на любой язык: батчи, параллельные запросы, повторы, проверка таймкодов
-- Пакетная обработка нескольких файлов, лимит запросов в минуту
-- Докачка: прерванный перевод продолжается с места остановки
+> The interface is currently in Russian only. An English version is planned. You can translate **into any language**.
 
-Результат кладётся рядом с исходником: `Movie.sub.1.eng.srt` → `Movie.sub.1.ru.srt`
-(суффикс берётся из выбранного языка: German → `.de`, Japanese → `.ja`, можно ввести код напрямую).
+![Translating a season: the queue on the left, track selection on the right](docs/main.png)
 
-## Установка
+## What it does
 
-Скачать архив под свою систему из [Releases](../../releases), распаковать, запустить `subletool`.
+- Extracts subtitle tracks from MKV, MP4 and other videos with `ffmpeg`, then translates them. SRT, VTT and ASS files can be translated directly.
+- Keeps names, gender and forms of address consistent: it builds a glossary for each show and reuses it in later episodes.
+- Translates whole seasons at once, in parallel, with an optional requests-per-minute limit.
+- Shows an estimate of cost and time before you start.
+- Continues an interrupted translation from where it stopped.
+- Shows the original and the translation side by side, so you can edit lines or replace a name everywhere.
 
-- **macOS**: файл не подписан. При первом запуске: `xattr -d com.apple.quarantine ./subletool`, затем `./subletool`.
-- **Linux**: для окна выбора файлов нужен `zenity` (или `kdialog`) — на большинстве десктопов он уже есть.
+The result is saved next to the source: `Movie.sub.1.eng.srt` → `Movie.sub.1.de.srt`.
 
-Также нужно:
-- `ffmpeg` и `ffprobe` в `PATH` (только для извлечения):
-  `winget install ffmpeg` / `brew install ffmpeg` / `sudo apt install ffmpeg`
-- Ключ OpenAI: вводится в интерфейсе, либо переменная `OPENAI_API_KEY`, либо файл `~/.openai_key`
+![Original and translation side by side](docs/preview.png)
 
-## Запуск
+**Limitations:** the output is always SRT, so ASS styling is lost. Picture-based subtitles (PGS, VobSub) can't be translated, because there is no OCR.
+
+## Install
+
+**Windows:** download `subletool_…_windows_amd64_full.zip` from [Releases](../../releases), unpack it and run `subletool.exe`.
+Everything it needs is inside, including `ffmpeg`. On an ARM computer, take `windows_arm64_full`.
+
+If you already have `ffmpeg` in `PATH`, the much smaller archive without `_full` is enough.
+
+**macOS and Linux:** download the archive for your system, unpack it and run `subletool`. To work with videos, install `ffmpeg`
+(`brew install ffmpeg` or `sudo apt install ffmpeg`). Subtitle files don't need it.
+
+On first launch, enter your OpenAI API key.
+
+The builds are not code-signed, so the system may warn you on first launch:
+
+- **Windows:** if SmartScreen appears, choose "More info" → "Run anyway".
+- **macOS:** run `xattr -d com.apple.quarantine ./subletool`, then `./subletool`.
+
+You can compare your download with `checksums.txt` in the release, or [build it yourself](#build-from-source).
+
+### Updates
+
+The app tells you when a new version is out. On Windows, the "Обновить" (Update) button downloads it, checks its checksum and restarts the app.
+Elsewhere it opens the release page.
+
+### macOS and Linux
+
+These builds are **experimental**: they are built automatically but haven't been tried by hand on real machines.
+On Linux the file dialog needs `zenity` or `kdialog`.
+
+## OpenAI key and cost
+
+Create a key at [platform.openai.com/api-keys](https://platform.openai.com/api-keys). The API is billed separately from a ChatGPT subscription, so your API account needs credit.
+
+With the default model, `gpt-6-luna`, the app's own estimate is roughly:
+
+| | Subtitle lines | Cost |
+|---|---|---|
+| 45-minute episode | ~700 | ~$0.01 |
+| Two-hour film | ~1,600 | ~$0.02 |
+
+These figures use OpenAI prices as of 2 December 2026. Larger models can cost 20 times more or higher; the app shows an estimate before each run.
+
+## Privacy
+
+- Subtitle text and the title taken from the file name are sent to OpenAI. The video itself never leaves your computer.
+- The key is stored as plain text in `~/.openai_key`. To avoid that, set the `OPENAI_API_KEY` environment variable instead.
+- Show glossaries and settings are stored locally.
+- Once a day the app asks GitHub whether there is a new release. You can turn this off in the settings.
+- The app runs a local server that listens on `127.0.0.1` only and requires a random token, so other websites can't reach it.
+
+## Command line
 
 ```
-subletool                 # Windows: окно приложения; macOS/Linux: браузер
-subletool -browser        # открыть в браузере вместо окна
-subletool -no-browser     # только напечатать ссылку
-subletool -port 8080      # фиксированный порт вместо случайного
+subletool                 # Windows: app window; macOS/Linux: browser
+subletool -browser        # use the browser instead of the window
+subletool -no-browser     # only print the link
+subletool -port 8080      # fixed port instead of a random one
 subletool -version
 ```
 
-Сервер слушает только `127.0.0.1` и пускает лишь по ссылке со случайным токеном, которую печатает при старте,
-так что другие сайты в браузере не могут до него достучаться.
+On Windows, logs are written to `%LOCALAPPDATA%\SubLETool\subletool.log` when there is no console.
 
-## Сборка из исходников
+## Build from source
 
-Нужен Go (версия — в `go.mod`).
+You need Go (see `go.mod` for the version).
 
 ```sh
-.\build.ps1                         # Windows: иконка + окно без консоли → subletool.exe
-.\build.ps1 -Console                # то же, но с консолью (видно логи)
+.\build.ps1                             # Windows: icon + window without a console
 go build -o subletool ./cmd/subletool   # macOS / Linux
 go test ./...
 ```
 
-Без консоли логи пишутся в `%LOCALAPPDATA%\SubLETool\subletool.log`.
+The [changelog](CHANGELOG.md) and [roadmap](ROADMAP.md) are in Russian.
 
-Релиз: запушить тег `vX.Y.Z` — GitHub Actions соберёт все платформы через GoReleaser
-и возьмёт описание из соответствующего раздела [CHANGELOG.md](CHANGELOG.md).
+## License
 
-План — в [ROADMAP.md](ROADMAP.md).
+[MIT](LICENSE). Licenses of bundled components are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
