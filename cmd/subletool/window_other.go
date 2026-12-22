@@ -17,6 +17,10 @@ func runWindow(string, func() bool) error {
 
 func activateExisting() bool { return false }
 
+func closeWindow() {}
+
+func relaunch(string, []string) error { return errors.ErrUnsupported }
+
 func attachParentConsole() bool { return true }
 
 func showError(title, text string) { fmt.Fprintf(os.Stderr, "%s: %s\n", title, text) }

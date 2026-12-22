@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -40,6 +41,9 @@ type Server struct {
 	jobMu      sync.Mutex
 	jobCancel  context.CancelFunc
 	jobRunning bool
+	updating   bool   // an update is being installed: no new jobs
+	updateExe  string // EnableSelfUpdate
+	restart    func()
 }
 
 // Listen binds 127.0.0.1:port (0 = random free port).
@@ -101,6 +105,9 @@ func (s *Server) Serve() error {
 	mux.HandleFunc("/api/show-merge", s.handleShowMerge)
 	mux.HandleFunc("/api/info", s.handleInfo)
 	mux.HandleFunc("/api/shortcut", s.handleShortcut)
+	mux.HandleFunc("/api/update", s.handleUpdate)
+	mux.HandleFunc("/api/update-install", s.handleUpdateInstall)
+	mux.HandleFunc("/api/update-page", s.handleUpdatePage)
 	mux.HandleFunc("/api/preview", s.handlePreview)
 	mux.HandleFunc("/api/preview-save", s.handlePreviewSave)
 	mux.HandleFunc("/api/show-rename", s.handleShowRename)
@@ -112,11 +119,14 @@ func (s *Server) Serve() error {
 		// WriteTimeout stays 0: SSE responses are open for the whole job.
 	}
 	err := srv.Serve(s.ln)
-	if err == http.ErrServerClosed {
+	if err == http.ErrServerClosed || errors.Is(err, net.ErrClosed) {
 		return nil
 	}
 	return err
 }
+
+// Close frees the port (before a restart).
+func (s *Server) Close() { s.ln.Close() }
 
 // guard enforces the Host/Origin/session checks described on Server.
 func (s *Server) guard(next http.Handler) http.Handler {

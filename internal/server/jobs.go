@@ -13,11 +13,11 @@ import (
 	"github.com/kirakashin/subletool/internal/events"
 )
 
-// startJob claims the single job slot. Returns false if a job is already running.
+// startJob claims the single job slot. Returns false if a job or an update is already running.
 func (s *Server) startJob() (context.Context, bool) {
 	s.jobMu.Lock()
 	defer s.jobMu.Unlock()
-	if s.jobRunning {
+	if s.jobRunning || s.updating {
 		return nil, false
 	}
 	ctx, cancel := context.WithCancel(context.Background())

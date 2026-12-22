@@ -13,11 +13,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/kirakashin/subletool/internal/platform"
 	"github.com/kirakashin/subletool/internal/server"
+	"github.com/kirakashin/subletool/internal/update"
 )
 
 // version is set at release time: -ldflags "-X main.version=1.2.3".
@@ -75,11 +77,24 @@ func main() {
 	}()
 
 	if windowMode {
+		var restart atomic.Bool
+		exe, exeErr := os.Executable()
+		if exeErr == nil {
+			go cleanUpdate(exe)
+			srv.EnableSelfUpdate(exe, func() { restart.Store(true); closeWindow() })
+		}
 		err := runWindow(url, srv.Busy)
-		if err == nil {
-			shutdown(srv) // window closed
+		if err == nil { // window closed
+			shutdown(srv)
+			if restart.Load() {
+				srv.Close()
+				if err := relaunch(exe, os.Args[1:]); err != nil {
+					fatal("SubLETool is updated but could not restart: %v\n\nStart it again yourself.", err)
+				}
+			}
 			return
 		}
+		srv.EnableSelfUpdate("", nil) // the browser fallback has no window to close and reopen
 		log.Printf("app window unavailable: %v — falling back to the browser", err)
 		showError("SubLETool", fmt.Sprintf("%v.\n\nSubLETool will open in your browser instead.\n"+
 			"To get the app window, install the WebView2 Runtime from microsoft.com.", err))
@@ -107,6 +122,16 @@ func main() {
 		waitIdle(ctx, srv) // no console to press Ctrl+C in: exit once the tab is closed
 	}
 	shutdown(srv)
+}
+
+// cleanUpdate removes the previous program left by an update; it may still be exiting.
+func cleanUpdate(exe string) {
+	for range 20 {
+		if update.CleanUp(exe) {
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }
 
 // waitIdle returns when ctx is done or the UI has sent no request for a while and no job runs.

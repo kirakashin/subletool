@@ -9,12 +9,12 @@ import (
 func TestParseName(t *testing.T) {
 	cases := map[string][2]string{
 		filepath.Join("films", "Noras.Harbor.Lights.S06E02.The.Keepers.Letter.to.Uncle.Tim.1080p.NF.WEB-DL.MULTi.mkv"): {"Noras Harbor Lights", "S06E02"},
-		"Quiet Room Show - S03E01 - A Letter in a Bottle.sub.1.eng.srt":                                                   {"Quiet Room Show", "S03E01"},
-		"the.bakery.us.s2e05.720p.hdtv.srt":                          {"the bakery us", "S02E05"},
-		"Midnight 1x07.mkv":                                         {"Midnight", "S01E07"},
-		"Harvest.2026.1080p.AMZN.WEB-DL.DDP5.1.H.264 (1).sub.1.eng.srt": {"Harvest", ""},
-		"Lantern (2024) S01E03.mkv":                                   {"Lantern", "S01E03"},
-		"Маяк.S02E01.mkv":                                         {"Маяк", "S02E01"},
+		"Quiet Room Show - S03E01 - A Letter in a Bottle.sub.1.eng.srt":                                                {"Quiet Room Show", "S03E01"},
+		"the.bakery.us.s2e05.720p.hdtv.srt":                                                                            {"the bakery us", "S02E05"},
+		"Midnight 1x07.mkv":                                                                                            {"Midnight", "S01E07"},
+		"Harvest.2026.1080p.AMZN.WEB-DL.DDP5.1.H.264 (1).sub.1.eng.srt":                                                {"Harvest", ""},
+		"Lantern (2024) S01E03.mkv":                                                                                    {"Lantern", "S01E03"},
+		"Маяк.S02E01.mkv":                                                                                              {"Маяк", "S02E01"},
 	}
 	for in, want := range cases {
 		if show, code := ParseName(in); show != want[0] || code != want[1] {
@@ -26,8 +26,8 @@ func TestParseName(t *testing.T) {
 func TestNormalize(t *testing.T) {
 	for in, want := range map[string]string{
 		"Nora's Harbor Lights": "noras harbor lights",
-		"Law & Order: SVU":         "law and order svu",
-		"Ёлки-палки":               "елки палки",
+		"Law & Order: SVU":     "law and order svu",
+		"Ёлки-палки":           "елки палки",
 	} {
 		if got := normalize(in); got != want {
 			t.Errorf("normalize(%q) = %q, want %q", in, got, want)
@@ -127,8 +127,8 @@ func TestGlossaryAndEpisodes(t *testing.T) {
 func TestMergeDropsDuplicatePeople(t *testing.T) {
 	base := Glossary{Characters: []Character{{Name: "Josh Miller", Rendering: "Джош Миллер"}, {Name: "Сэм Филд", Rendering: "Сэм Филд"}}}
 	add := Glossary{Characters: []Character{
-		{Name: "Josh", Rendering: "Джош"},          // first name of a known person
-		{Name: "Sam Field", Rendering: "Сэм Филд"}, // same person, name now in the source language
+		{Name: "Josh", Rendering: "Джош"},           // first name of a known person
+		{Name: "Sam Field", Rendering: "Сэм Филд"},  // same person, name now in the source language
 		{Name: "Zac Stone", Rendering: "Зак Стоун"}, // new
 	}}
 	got := Merge(base, add)

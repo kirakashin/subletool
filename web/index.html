@@ -48,6 +48,11 @@ button:disabled{opacity:.4;cursor:not-allowed}
 #notice-text{flex:1;white-space:pre-line}
 #notice button{background:none;border:0;color:inherit;padding:0 4px}
 
+/* Update offer */
+#update{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 14px 0;padding:8px 12px;border-radius:var(--r);border:1px solid #2E4E50;background:#172628;color:var(--accent-text)}
+#update-text{flex:1;min-width:200px}
+#update .btn{height:28px}
+
 /* Layout */
 .main{display:flex;min-height:0}
 .queue-pane{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -105,7 +110,7 @@ tbody tr.sel{background:#1F2B2D}
 .track .meta{margin-left:auto;color:var(--muted);font-size:12px;text-align:right}
 .check{display:flex;align-items:center;gap:8px;color:var(--text2);margin-top:4px}
 .check input{accent-color:var(--accent);margin:0}
-.mono{font-family:var(--mono);font-size:12px;color:var(--text2);word-break:break-all}
+.mono{font-family:var(--mono);font-size:12px;color:var(--text2);word-break:break-all;white-space:pre-line}
 .show-select{width:100%;height:34px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A}
 .hint{color:var(--muted);font-size:12px}
 .errbox{padding:8px 10px;border-radius:var(--r);background:var(--err-soft);color:#FFD9D6;white-space:pre-wrap;word-break:break-word;font-size:12px}
@@ -202,6 +207,13 @@ td.pv-dst textarea.changed{border-color:var(--accent);background:#1B2A2B}
 
 <div id="notice" role="alert"><span id="notice-text"></span><button id="notice-x" aria-label="Скрыть">✕</button></div>
 
+<div id="update" role="status" hidden>
+  <span id="update-text"></span>
+  <button class="btn ghost" id="update-page">Что нового</button>
+  <button class="btn primary" id="update-go">Обновить</button>
+  <button class="btn ghost" id="update-later">Позже</button>
+</div>
+
 <div class="main">
   <section class="queue-pane" aria-label="Очередь">
     <div class="empty" id="empty">
@@ -260,6 +272,14 @@ td.pv-dst textarea.changed{border-color:var(--accent);background:#1B2A2B}
         <div class="f"><label for="opt-rpm">Лимит запросов в минуту (0 = нет)</label><input type="number" id="opt-rpm" min="0" max="100000"></div>
         <div class="f"><label for="opt-temp">Температура (пусто = по умолчанию)</label><input type="number" id="opt-temp" min="0" max="2" step="0.05" placeholder="0.2"></div>
       </div>
+    </div>
+    <div>
+      <div class="label">Обновления</div>
+      <div class="row" style="flex-wrap:wrap">
+        <label class="check" style="margin:0"><input type="checkbox" id="opt-update" checked style="flex:none;height:auto"> Проверять раз в день</label>
+        <button class="btn" id="btn-update-check">Проверить сейчас</button>
+      </div>
+      <div class="hint" id="update-msg" style="margin-top:6px"></div>
     </div>
     <div id="shortcuts" hidden>
       <div class="label">Ярлыки</div>
@@ -367,6 +387,8 @@ async function loadOptions() {
     for (const [k, id] of Object.entries(OPT_FIELDS)) if (k !== 'model' && saved[k] != null) $(id).value = saved[k];
   } catch (_) {}
   setModelOptions([], saved.model || DEFAULTS.model);
+  $('opt-update').checked = saved.update_check !== false;
+  if ($('opt-update').checked) checkUpdate(false);
   loadModels();
 }
 
@@ -406,6 +428,7 @@ function saveOptions() {
   saveTimer = setTimeout(() => {
     const options = {};
     for (const [k, id] of Object.entries(OPT_FIELDS)) options[k] = $(id).value;
+    options.update_check = $('opt-update').checked;
     api('/api/settings', { options }).catch(() => {});
   }, 400);
 }
@@ -800,6 +823,7 @@ function render() {
   renderButtons();
   renderSummary();
   renderInspector();
+  renderUpdate();
   scheduleEstimate();
 }
 
@@ -865,7 +889,7 @@ function renderButtons() {
   const needTrack = S.files.some(f => f.kind === 'video' && f.probe === 'ok' && !f.stream);
   const todo = runnable().length, readyAll = S.files.filter(ready).length;
   run.textContent = todo ? '▶ Запустить' + (todo > 1 ? ' (' + todo + ')' : '') : readyAll ? '↻ Перевести заново' : '▶ Запустить';
-  run.disabled = busy || needTrack || readyAll === 0;
+  run.disabled = U.installing || busy || needTrack || readyAll === 0;
   run.title = busy ? 'Идёт анализ видео…' : needTrack ? 'Выберите дорожку для всех видео' : '';
 }
 
@@ -1001,6 +1025,49 @@ async function loadInfo() {
     $('shortcuts').hidden = !i.shortcuts;
   } catch (_) {}
 }
+// ── Updates (GitHub Releases) ─────────────────────────────────────────────────
+const U = { info: null, installing: false };
+async function checkUpdate(force) {
+  const msg = $('update-msg');
+  if (force) msg.textContent = 'Проверяю…';
+  try {
+    const u = await api('/api/update' + (force ? '?force=1' : ''));
+    U.info = u;
+    if (u.newer) $('update').hidden = false;
+    renderUpdate();
+    msg.textContent = u.newer ? 'Доступна версия ' + u.latest + '.'
+      : u.current === 'dev' ? 'Это сборка для разработки. Последний релиз: ' + u.latest + '.'
+      : 'Установлена последняя версия.';
+  } catch (e) { if (force) msg.textContent = 'Не удалось проверить: ' + e.message; } // the daily check fails silently
+}
+function renderUpdate() {
+  const u = U.info;
+  if (!u) return;
+  const go = $('update-go');
+  $('update-text').textContent = U.installing ? 'Скачиваю SubLETool ' + u.latest + '… Программа перезапустится сама.'
+    : 'Доступен SubLETool ' + u.latest + ' — у вас ' + u.current + '.';
+  go.textContent = u.can_install ? 'Обновить' : 'Скачать';
+  go.disabled = U.installing || (u.can_install && S.running);
+  go.title = u.can_install && S.running ? 'Сначала дождитесь окончания перевода' : '';
+  $('update-page').hidden = !u.can_install; // «Скачать» opens the same page
+  $('update-later').hidden = U.installing;
+}
+async function openReleasePage() {
+  try { await api('/api/update-page', { version: U.info.latest }); }
+  catch (e) { notice('Не удалось открыть страницу релиза: ' + e.message); }
+}
+async function installUpdate() {
+  if (!U.info.can_install) { openReleasePage(); return; }
+  U.installing = true; render();
+  try {
+    const r = await api('/api/update-install', {});
+    $('update-text').textContent = 'Версия ' + r.version + ' установлена, перезапускаюсь…';
+  } catch (e) {
+    U.installing = false; render();
+    notice('Обновить не удалось: ' + e.message);
+  }
+}
+
 async function makeShortcut(where) {
   const msg = $('sc-msg');
   msg.textContent = 'Создаю…';
@@ -1273,6 +1340,11 @@ $('btn-clear').onclick = clearQueue;
 $('btn-run').onclick = onRunClick;
 $('notice-x').onclick = hideNotice;
 $('btn-settings').onclick = openSettings;
+$('update-go').onclick = installUpdate;
+$('update-page').onclick = openReleasePage;
+$('update-later').onclick = () => { $('update').hidden = true; };
+$('btn-update-check').onclick = () => checkUpdate(true);
+$('opt-update').onchange = saveOptions;
 $('btn-catalog').onclick = () => openCatalog();
 $('cat-x').onclick = closeCatalog;
 $('catalog').addEventListener('cancel', e => { e.preventDefault(); closeCatalog(); }); // Esc asks before dropping edits

@@ -81,7 +81,7 @@ func TestFixDashes(t *testing.T) {
 func TestTitleFromPath(t *testing.T) {
 	for in, want := range map[string]string{
 		filepath.Join("films", "Noras.Harbor.Lights.S06E02.The.Keepers.Letter.1080p.NF.WEB-DL.sub.1.eng.srt"): "Noras Harbor Lights S06E02 The Keepers Letter",
-		"Quiet Room Show - S03E01 - A Letter.sub.1.eng.srt":                                                       "Quiet Room Show - S03E01 - A Letter",
+		"Quiet Room Show - S03E01 - A Letter.sub.1.eng.srt":                                                   "Quiet Room Show - S03E01 - A Letter",
 		"Movie.srt": "Movie",
 	} {
 		if got := titleFromPath(in); got != want {
@@ -180,8 +180,8 @@ func TestKnowledgeReplacesGlossaryPass(t *testing.T) {
 	fakeAPI(t, func(string) bool { return false })
 	o := opts(1, 10)
 	o.Knowledge = &library.Glossary{Characters: []library.Character{
-		{Name: "Line", Rendering: "Строчка"},    // occurs in "line 01…"
-		{Name: "Moreau", Rendering: "Моро"}, // does not occur → not sent
+		{Name: "Line", Rendering: "Строчка"}, // occurs in "line 01…"
+		{Name: "Moreau", Rendering: "Моро"},  // does not occur → not sent
 	}}
 	sink, _ := collect()
 	if _, err := File(context.Background(), sink, nil, writeSRT(t, 3), o); err != nil {

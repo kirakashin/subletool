@@ -44,6 +44,7 @@ func runWindow(url string, busy func() bool) error {
 	styleTitleBar(hwnd)
 	restorePlacement(hwnd)
 	hookClose(hwnd, busy)
+	appWindow.Store(hwnd)
 	platform.SetDialogOwner(hwnd) // file dialogs become modal to this window
 	w.Navigate(url)
 	w.Run()

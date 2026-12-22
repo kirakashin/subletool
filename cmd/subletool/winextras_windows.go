@@ -8,6 +8,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -27,6 +29,9 @@ var (
 	procGetWindowPlacement = user32.NewProc("GetWindowPlacement")
 	procSetWindowPlacement = user32.NewProc("SetWindowPlacement")
 	procMonitorFromRect    = user32.NewProc("MonitorFromRect")
+	procPostMessageW       = user32.NewProc("PostMessageW")
+	procCloseHandle        = kernel32.NewProc("CloseHandle")
+	procShellExecuteW      = syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW")
 )
 
 // instanceMutex stays open for the life of the process; Windows releases it on exit.
@@ -65,6 +70,48 @@ func activateExisting() bool {
 	return false // it holds the mutex but shows no window (e.g. fell back to the browser)
 }
 
+// ── Restart after an update ─────────────────────────────────────────────────────
+
+// appWindow is the open window's handle (0 before it is created).
+var appWindow atomic.Uintptr
+
+const wmClose = 0x0010
+
+// closeWindow closes the app window as if the user did; safe to call from any goroutine.
+func closeWindow() {
+	if hwnd := appWindow.Load(); hwnd != 0 {
+		procPostMessageW.Call(hwnd, wmClose, 0, 0)
+	}
+}
+
+// relaunch starts exe again. The instance mutex is released first, or the new process would
+// look for this one's window. ShellExecute rather than os/exec: like Explorer, it passes no
+// standard handles, so the new process logs to the file and not to NUL.
+func relaunch(exe string, args []string) error {
+	if instanceMutex != 0 {
+		procCloseHandle.Call(instanceMutex)
+		instanceMutex = 0
+	}
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = syscall.EscapeArg(a)
+	}
+	file, err := syscall.UTF16PtrFromString(exe)
+	if err != nil {
+		return err
+	}
+	params, err := syscall.UTF16PtrFromString(strings.Join(quoted, " "))
+	if err != nil {
+		return err
+	}
+	const swShowNormal = 1
+	r, _, callErr := procShellExecuteW.Call(0, 0, uintptr(unsafe.Pointer(file)), uintptr(unsafe.Pointer(params)), 0, swShowNormal)
+	if r <= 32 { // ShellExecute's way to report failure
+		return callErr
+	}
+	return nil
+}
+
 // ── Close confirmation (window procedure subclass) ─────────────────────────────
 
 var (
@@ -74,7 +121,6 @@ var (
 )
 
 func wndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
-	const wmClose = 0x0010
 	if msg == wmClose {
 		savePlacement(hwnd)
 		if closeBusy != nil && closeBusy() && !confirmClose(hwnd) {
