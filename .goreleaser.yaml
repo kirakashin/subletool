@@ -61,5 +61,4 @@ checksum:
   name_template: checksums.txt
 
 # Release notes come from CHANGELOG.md (see .github/workflows/release.yml).
-changelog:
-  disable: true
+# No "changelog: disable" here: it would drop --release-notes too and leave the release page empty.
