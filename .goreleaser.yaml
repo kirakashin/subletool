@@ -6,6 +6,7 @@ project_name: subletool
 before:
   hooks:
     - go generate ./... # Windows icon resources (cmd/subletool/rsrc_windows_*.syso)
+    - bash scripts/fetch-ffmpeg.sh # ffmpeg for the Windows "_full" archives
 
 builds:
   # Windows: GUI subsystem → app window without a console (subletool -browser still works from a terminal).
@@ -27,12 +28,34 @@ builds:
     ldflags: ["-s -w -X main.version={{ .Version }}"]
 
 archives:
-  - formats: [tar.gz]
+  - id: default
+    formats: [tar.gz]
     format_overrides:
       - goos: windows
         formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    files: [README.md, CHANGELOG.md]
+    files:
+      - README.md
+      - README.ru.md
+      - CHANGELOG.md
+      - LICENSE
+      - THIRD_PARTY_LICENSES.txt
+      - docs/*.png
+  # Same program plus ffmpeg/ffprobe in an "ffmpeg" folder: unpack and run, nothing to install.
+  - id: full
+    ids: [windows]
+    formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}_full"
+    files:
+      - README.md
+      - README.ru.md
+      - CHANGELOG.md
+      - LICENSE
+      - THIRD_PARTY_LICENSES.txt
+      - docs/*.png
+      - src: "third_party/ffmpeg/{{ .Os }}_{{ .Arch }}/*"
+        dst: ffmpeg
+        strip_parent: true
 
 checksum:
   name_template: checksums.txt

@@ -18,6 +18,9 @@
 *.mp4
 *.progress.json
 
+# ffmpeg builds for the "_full" archives (scripts/fetch-ffmpeg.sh)
+/third_party/
+
 # Legacy scripts kept locally only
 /archive/
 

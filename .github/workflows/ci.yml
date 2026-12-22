@@ -41,5 +41,6 @@ jobs:
           name: subletool-snapshot
           path: |
             dist/*.zip
+            !dist/*_full.zip
             dist/*.tar.gz
           retention-days: 7

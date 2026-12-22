@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -55,29 +54,13 @@ func parseClock(s string) float64 {
 	return float64(h*3600+m*60) + sec
 }
 
-// lookTool returns an error with install instructions when name is not in PATH.
-func lookTool(name string) error {
-	if _, err := exec.LookPath(name); err == nil {
-		return nil
-	}
-	var hint string
-	switch runtime.GOOS {
-	case "windows":
-		hint = "winget install ffmpeg"
-	case "darwin":
-		hint = "brew install ffmpeg"
-	default:
-		hint = "sudo apt install ffmpeg (or your distro's package manager)"
-	}
-	return fmt.Errorf("%s not found in PATH — install ffmpeg: %s, then restart SubLETool", name, hint)
-}
-
 // Probe lists the subtitle streams of videoFile.
 func Probe(ctx context.Context, videoFile string) ([]Stream, error) {
-	if err := lookTool("ffprobe"); err != nil {
+	ffprobe, err := findTool("ffprobe")
+	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, "ffprobe",
+	cmd := exec.CommandContext(ctx, ffprobe,
 		"-v", "error",
 		"-select_streams", "s",
 		"-show_entries", "stream=index,codec_name:stream_tags:format=duration",
@@ -193,7 +176,8 @@ const stderrTailLines = 20
 // On failure or cancellation the partial output file is removed; the error carries
 // the tail of ffmpeg's stderr.
 func Extract(ctx context.Context, log events.Sink, videoFile string, s Stream) (string, error) {
-	if err := lookTool("ffmpeg"); err != nil {
+	ffmpeg, err := findTool("ffmpeg")
+	if err != nil {
 		return "", err
 	}
 	outPath := OutputPath(videoFile, s)
@@ -203,7 +187,7 @@ func Extract(ctx context.Context, log events.Sink, videoFile string, s Stream) (
 	args = append(args, codecArgs(s.Codec)...)
 	args = append(args, outPath)
 
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd := exec.CommandContext(ctx, ffmpeg, args...)
 	platform.HideConsole(cmd)
 	cmd.WaitDelay = 5 * time.Second
 	stderr := &errorLineWriter{log: log}
