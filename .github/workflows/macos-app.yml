@@ -1,0 +1,64 @@
+# SubLETool.app: built and tried on a Mac. The release workflow calls it with a version and a tag to upload to.
+name: macOS app
+
+on:
+  push:
+    branches: [main, "macos-**"]
+  pull_request:
+  workflow_call:
+    inputs:
+      version: { type: string, required: true }
+      tag: { type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@v4
+        with:
+          path: third_party/ffmpeg/darwin
+          key: ffmpeg-darwin-${{ hashFiles('scripts/build-ffmpeg-macos.sh') }}
+      - run: bash scripts/build-ffmpeg-macos.sh
+      - run: go vet ./...
+      - run: go test ./...
+      - run: bash scripts/build-mac-app.sh "$VERSION"
+        env:
+          VERSION: ${{ inputs.version || '0.0.0-dev' }}
+      - name: Bundled ffmpeg reads and extracts subtitles
+        run: SUBLETOOL_EXE_DIR="$PWD/dist/SubLETool.app/Contents/MacOS" go test ./internal/media -run BundledTools -v
+      - name: The app opens its window and loads the page
+        run: bash scripts/try-mac-app.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: subletool-macos
+          path: |
+            dist/subletool_*_macos.zip
+            dist/try/
+          retention-days: 14
+
+  upload:
+    if: inputs.tag != ''
+    needs: app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: subletool-macos
+      - run: |
+          cd "$(dirname "$(find . -name 'subletool_*_macos.zip' | head -1)")"
+          sha256sum subletool_*_macos.zip > checksums_macos.txt
+          gh release upload "$TAG" subletool_*_macos.zip checksums_macos.txt --clobber -R "$GITHUB_REPOSITORY"
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}

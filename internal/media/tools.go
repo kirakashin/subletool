@@ -26,18 +26,34 @@ var exeDir = func() string {
 // findTool returns the path of ffmpeg/ffprobe: the copy shipped with SubLETool, else the one in PATH.
 // The error carries install instructions.
 func findTool(name string) (string, error) {
+	file := name
+	if runtime.GOOS == "windows" {
+		file += ".exe"
+	}
+	regular := func(p string) bool {
+		fi, err := os.Stat(p)
+		return err == nil && fi.Mode().IsRegular()
+	}
 	if dir := exeDir(); dir != "" {
-		file := name
-		if runtime.GOOS == "windows" {
-			file += ".exe"
+		places := []string{filepath.Join(dir, bundledDir, file)}
+		if runtime.GOOS == "darwin" { // SubLETool.app/Contents/MacOS → Contents/Resources/ffmpeg
+			places = append(places, filepath.Join(dir, "..", "Resources", bundledDir, file))
 		}
-		p := filepath.Join(dir, bundledDir, file)
-		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
-			return p, nil
+		for _, p := range places {
+			if regular(p) {
+				return p, nil
+			}
 		}
 	}
 	if p, err := exec.LookPath(name); err == nil {
 		return p, nil
+	}
+	if runtime.GOOS == "darwin" { // an app started from Finder doesn't get the shell's PATH
+		for _, dir := range []string{"/opt/homebrew/bin", "/usr/local/bin"} {
+			if p := filepath.Join(dir, file); regular(p) {
+				return p, nil
+			}
+		}
 	}
 	var hint string
 	switch runtime.GOOS {

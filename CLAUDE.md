@@ -13,12 +13,13 @@ History: `CHANGELOG.md` — add an entry under `[Unreleased]` for every user-vis
 ```
 cmd/subletool/          entry point: flags, server, UI mode; //go:generate for the Windows icon
   window_windows.go   native window via jchv/go-webview2 (pure Go, no CGO), console attach, message box
-  window_other.go     stubs: no window on macOS/Linux yet → browser mode
+  window_darwin.go    native window: AppKit + WKWebView via purego (no CGO), menu, dialogs, file panel
+  window_other.go     stubs: no window on Linux yet → browser mode
 internal/subs/        SRT/VTT/ASS parsing, validation, output file naming (pure, well tested)
 internal/translate/   OpenAI client, rate limiter, batching/retry/split, resume (.progress.json)
 internal/media/       ffprobe/ffmpeg: list and extract subtitle streams
 internal/server/      HTTP server, security guard, SSE job runner, handlers
-internal/platform/    native file dialog (ncruces/zenity), open browser (open_<os>.go)
+internal/platform/    native file dialog (ncruces/zenity; the Mac window sets its own via SetFilePicker), open browser (open_<os>.go)
 internal/library/     show knowledge base: <appdata>/library/<show>.json (aliases, per-language glossary + episodes)
 internal/apikey/      OPENAI_API_KEY → ~/.openai_key
 internal/update/       GitHub Releases: latest version, verified download, replacing the running exe
@@ -41,6 +42,14 @@ go test ./...
 go vet ./...
 ```
 
+On a Mac (Go + Xcode command line tools):
+
+```sh
+bash scripts/build-mac-app.sh 0.0.0-dev   # dist/SubLETool.app + zip; the first run builds ffmpeg (a few minutes)
+bash scripts/try-mac-app.sh               # opens it, checks the page loaded, quits it; DELETES the app's log first
+SUBLETOOL_EXE_DIR="$PWD/dist/SubLETool.app/Contents/MacOS" go test ./internal/media -run BundledTools -v
+```
+
 `go generate ./...` writes `cmd/subletool/rsrc_windows_{amd64,arm64}.syso` from `assets/icon.png` (git-ignored; icon group ID 1,
 which `WindowOptions.IconId` relies on).
 
@@ -49,19 +58,32 @@ which `WindowOptions.IconId` relies on).
 - Windows default: server in a goroutine + WebView2 window on the main goroutine (OS thread locked in `init`).
   Closing the window → `Server.Shutdown` cancels the job (kills ffmpeg) → exit. WebView2 profile: `%LOCALAPPDATA%\SubLETool\WebView2`.
   No WebView2 runtime → message box, fall back to the browser.
-- `-browser` (default on macOS/Linux) / `-no-browser`: old behaviour, URL printed, Ctrl+C to stop.
+- `-browser` (default on Linux and for the bare macOS binary) / `-no-browser`: old behaviour, URL printed, Ctrl+C to stop.
 - Release Windows builds use the GUI subsystem: `attachParentConsole` reconnects stdout to the launching terminal;
   with no console (Explorer), logs go to `%LOCALAPPDATA%\SubLETool\subletool.log` and fatal errors to a message box.
 - File dialogs are attached to the window (`platform.SetDialogOwner`) so they open modal on top of it.
 - `winextras_windows.go`: single instance (named mutex `Local\SubLETool.window`; a second window-mode start finds the
   window titled "SubLETool", restores/activates it and exits), close confirmation while `Server.Busy()` (window-proc
   subclass on WM_CLOSE), window placement saved to `<appdata>/window.json` on close and restored if still on a monitor.
+- macOS (`window_darwin.go`): window mode is the default only inside a `.app` (`inBundle`). AppKit runs on the main thread and
+  `terminate:` ends the process itself, so the server is stopped in `applicationWillTerminate:` through `beforeExit`.
+  - Blocks received from the system (WebKit completion handlers) must be called with `callBlock`: purego's `Block.Invoke`
+    works only for blocks made in Go and panics on others.
+  - AppKit calls from server goroutines must hop to the main thread (see `pickFiles`).
+  - The file dialog is `NSOpenPanel`, not zenity: its `osascript` dialog opened behind the window and outlived the app.
+  - The Edit menu is what makes Cmd+C/V/X/A/Z work in the page. Only the app's own origin may load (`decidePolicyForNavigationAction`).
+  - Size and position: `setFrameAutosaveName:` (NSUserDefaults of the bundle id). With Stage Manager macOS itself may shift the window.
+  - No terminal (Finder) → log in `~/Library/Application Support/SubLETool/subletool.log`.
 - Shortcuts: `platform.CreateShortcut` (WScript.Shell via PowerShell, paths passed in env vars) ← `/api/shortcut`.
 
 - Everything must build with `CGO_ENABLED=0` for windows/linux/darwin × amd64/arm64 (CI checks via GoReleaser snapshot).
 - `.syso` files must keep the `_windows_<arch>` suffix, otherwise they get linked into non-Windows builds and break them.
-- ffmpeg/ffprobe: `media.findTool` takes `<exe dir>/ffmpeg/` first, then PATH. Windows releases come in two archives: plain and
+- ffmpeg/ffprobe: `media.findTool` takes `<exe dir>/ffmpeg/` first (macOS: also `Contents/Resources/ffmpeg/`), then PATH, then (macOS) the Homebrew folders. Windows releases come in two archives: plain and
   `_full` (with ffmpeg, pinned by version + sha256 in `scripts/fetch-ffmpeg.sh`; LGPL builds only, never GPL).
+- macOS ffmpeg is built from source by `scripts/build-ffmpeg-macos.sh` (pinned version + sha256, LGPL only, universal). `configure` ignores
+  unknown component names silently and wants its own ones (`movtext`, not `mov_text`); the BundledTools test catches that.
+- `SubLETool.app` is signed ad hoc, not notarized: users allow it in System Settings → Privacy & Security. `CODESIGN_IDENTITY` switches to a real one.
+- `.github/workflows/macos-app.yml` builds and tries the app on a Mac; `release.yml` calls it to add `subletool_<version>_macos.zip` to the release.
 - Release: tag `vX.Y.Z` → `.github/workflows/release.yml` → GoReleaser; release notes = the `## [X.Y.Z]` section of CHANGELOG.md
   (the workflow fails if that section is missing).
 
