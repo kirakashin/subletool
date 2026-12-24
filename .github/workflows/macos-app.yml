@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   app:
-    runs-on: macos-latest
+    runs-on: macos-15-intel # the app is universal; Apple silicon runners were not available for days
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
