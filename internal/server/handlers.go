@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/kirakashin/subletool/internal/apikey"
 	"github.com/kirakashin/subletool/internal/events"
@@ -60,7 +61,7 @@ func (s *Server) checkPath(p string) (string, error) {
 }
 
 // POST /api/browse → {"files": [{"path", "kind": "video|subtitle|other"}]} (empty when cancelled).
-// One dialog for both kinds; the UI decides the queue mode from the kinds.
+// One dialog for both kinds; the queue may mix them.
 func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	if !requirePost(w, r) {
 		return
@@ -84,6 +85,51 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 		files[i] = file{Path: p, Kind: media.KindOf(p)}
 	}
 	writeJSON(w, map[string]any{"files": files})
+}
+
+// pickFolder is replaced in tests.
+var pickFolder = platform.PickFolder
+
+// POST /api/browse-folder {"lang"} → {"folder", "files": [{"path", "kind", "subs"?}], "skipped", "truncated"}
+// ("folder": "" when cancelled): videos and subtitles in the picked folder and below (media.ScanFolder).
+func (s *Server) handleBrowseFolder(w http.ResponseWriter, r *http.Request) {
+	if !requirePost(w, r) {
+		return
+	}
+	var req struct {
+		Lang string `json:"lang"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		http.Error(w, "bad JSON", http.StatusBadRequest)
+		return
+	}
+	dir, err := pickFolder("Добавить папку с видео или субтитрами")
+	if err != nil {
+		http.Error(w, "dialog error: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if dir == "" {
+		writeJSON(w, map[string]any{"folder": "", "files": []any{}})
+		return
+	}
+	// Not r.Context(): the server's ReadTimeout ends it after 10 s, most of which the dialog may take.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	scan, err := media.ScanFolder(ctx, dir, subs.LangSuffix(req.Lang))
+	if err != nil {
+		http.Error(w, "папка не читается: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	var paths []string
+	for _, f := range scan.Files {
+		paths = append(paths, f.Path)
+		if f.Subs != "" {
+			paths = append(paths, f.Subs)
+		}
+	}
+	s.allowPaths(paths)
+	log.Printf("[folder] %d files, %d skipped, truncated=%v", len(scan.Files), scan.Skipped, scan.Truncated)
+	writeJSON(w, map[string]any{"folder": filepath.Base(dir), "files": scan.Files, "skipped": scan.Skipped, "truncated": scan.Truncated})
 }
 
 // GET /api/status → {"running": bool}
@@ -238,21 +284,15 @@ func (it batchItem) stream() media.Stream {
 	return media.Stream{Index: it.StreamIndex, SelectionN: it.SelectionN, Codec: it.Codec, Language: it.Language, Title: it.Title}
 }
 
-// checkSingleKind enforces the queue rule: either only videos or only subtitle files.
-func checkSingleKind(items []batchItem) error {
-	videos := 0
+// checkItems makes sure every item is one thing: a video or a subtitle file. A queue may mix them.
+func checkItems(items []batchItem) error {
 	for _, it := range items {
 		switch {
 		case it.VideoFile != "" && it.SRTFile != "":
 			return fmt.Errorf("item has both video_file and srt_file")
-		case it.VideoFile != "":
-			videos++
-		case it.SRTFile == "":
+		case it.VideoFile == "" && it.SRTFile == "":
 			return fmt.Errorf("item has neither video_file nor srt_file")
 		}
-	}
-	if videos != 0 && videos != len(items) {
-		return fmt.Errorf("в очереди и видео, и субтитры — оставьте что-то одно")
 	}
 	return nil
 }
@@ -318,7 +358,7 @@ func (s *Server) handleBatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := checkSingleKind(req.Items); err != nil {
+	if err := checkItems(req.Items); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

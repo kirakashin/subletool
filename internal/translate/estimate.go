@@ -9,11 +9,12 @@ import (
 type Price struct{ Input, CachedInput, Output float64 }
 
 // PricesDate is when Prices was copied from https://developers.openai.com/api/docs/pricing.
-const PricesDate = "2026-12-02"
+const PricesDate = "2026-12-24"
 
 // Prices of models that SubLETool is likely to use. A model missing here gets an
 // estimate in tokens and time only.
 var Prices = map[string]Price{
+	"gpt-6.3-astra": {8, 0.40, 40},
 	"gpt-6.2-astra": {8, 0.40, 40},
 	"gpt-6.2-sol":   {2, 0.10, 10},
 	"gpt-6-astra":   {10, 1.00, 50},
@@ -28,6 +29,7 @@ var Prices = map[string]Price{
 	"gpt-5.5-pro":   {30, 0, 180},
 	"gpt-5.4":       {2.50, 0.25, 15},
 	"gpt-5.4-pro":   {30, 0, 180},
+	"gpt-5.4-mini":  {0.75, 0.075, 4.50},
 }
 
 // Estimate is the expected cost of translating some text with the current settings.

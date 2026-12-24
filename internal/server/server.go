@@ -88,6 +88,7 @@ func (s *Server) Serve() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
 	mux.HandleFunc("/api/browse", s.handleBrowse)
+	mux.HandleFunc("/api/browse-folder", s.handleBrowseFolder)
 	mux.HandleFunc("/api/status", s.handleStatus)
 	mux.HandleFunc("/api/probe", s.handleProbe)
 	mux.HandleFunc("/api/check-resume", s.handleCheckResume)

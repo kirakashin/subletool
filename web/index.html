@@ -33,13 +33,14 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .btn.ghost:hover:not(:disabled){background:#23272A}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
 .btn.primary:hover:not(:disabled){background:#9AD8DA}
+.btn.danger{color:var(--err)}
+.btn.danger:hover:not(:disabled){background:var(--err-soft)}
 .btn.stop{background:var(--err-soft);border-color:#5A2C2C;color:#FFC9C6;font-weight:600}
 .sep{width:1px;height:20px;background:var(--line2);margin:0 4px}
 .field-inline{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
 .field-inline input{height:32px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;width:150px}
 .field-inline select{height:32px;padding:0 6px;border-radius:var(--r);border:1px solid var(--line2);background:#23272A;min-width:160px}
 .spacer{flex:1}
-.chip{height:24px;padding:0 9px;border-radius:4px;background:var(--accent-soft);color:var(--accent-text);font-size:12px;display:inline-flex;align-items:center}
 .estimate{font-size:12px;color:var(--text2);white-space:nowrap;cursor:help;border-bottom:1px dotted var(--muted)}
 
 /* Notice */
@@ -59,12 +60,23 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .table-wrap{flex:1;min-height:0;overflow:auto}
 table{width:100%;border-collapse:collapse;table-layout:fixed}
 th.c-track,td.c-track{width:150px}th.c-status,td.c-status{width:200px}th.c-x,td.c-x{width:44px}
-th{position:sticky;top:0;background:var(--bg);color:var(--muted);font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.06em;text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;z-index:1;background:var(--bg);color:var(--muted);font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.06em;text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
 th:first-child,td:first-child{padding-left:14px}
 td{padding:8px;border-bottom:1px solid #222528;vertical-align:middle}
 tbody tr{cursor:pointer}
 tbody tr:hover{background:#1C1F22}
 tbody tr.sel{background:#1F2B2D}
+tr.grp{cursor:default}
+tr.grp td,tr.grp:hover td{background:#1A1D1F;padding:9px 8px;border-bottom-color:var(--line2)}
+tr.grp td:first-child{padding-left:14px}
+tr.grp:not(:first-child) td{border-top:10px solid var(--bg)}
+tr.item td{padding-top:5px;padding-bottom:5px}
+tr.item td:first-child{padding-left:26px}
+.g{display:flex;align-items:center;gap:9px;min-width:0}
+.g .kind{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-text);background:var(--accent-soft);border-radius:4px;padding:1px 7px;flex-shrink:0}
+.g b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g .m{color:var(--muted);font-size:12px;white-space:nowrap}
+.g.end{justify-content:flex-end}
 .c-name{overflow:hidden}
 .name{display:flex;align-items:center;gap:8px;min-width:0}
 .name .ep{font-size:11px;font-weight:700;color:var(--accent);flex-shrink:0}
@@ -187,14 +199,15 @@ td.pv-dst textarea.changed{border-color:var(--accent);background:#1B2A2B}
   <span class="brand">
     <svg width="26" height="26" viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#152024"/><path d="M64 22L47 25L29 44L6 64L24 92L22 126L39.5 88.9L49 87L64 76L79 87L88.5 88.9L106 126L104 92L122 64L99 44L81 25Z" fill="#85CED1"/><path d="M64 22L47 25L64 48Z" fill="#B7E6E8"/><path d="M64 22L81 25L64 48Z" fill="#B7E6E8"/><path d="M47 25L29 44L64 48Z" fill="#85CED1"/><path d="M81 25L99 44L64 48Z" fill="#85CED1"/><path d="M29 44L6 64L64 48Z" fill="#4E9FA3"/><path d="M99 44L122 64L64 48Z" fill="#4E9FA3"/><path d="M64 48L6 64L64 76Z" fill="#B7E6E8"/><path d="M64 48L122 64L64 76Z" fill="#B7E6E8"/><path d="M6 64L24 92L49 87Z" fill="#85CED1"/><path d="M122 64L104 92L79 87Z" fill="#85CED1"/><path d="M6 64L49 87L64 76Z" fill="#4E9FA3"/><path d="M122 64L79 87L64 76Z" fill="#4E9FA3"/><path d="M24 92L31.75 90.45L22 126Z" fill="#E6FAFB"/><path d="M104 92L96.25 90.45L106 126Z" fill="#E6FAFB"/><path d="M31.75 90.45L39.5 88.9L22 126Z" fill="#A6E8EB"/><path d="M96.25 90.45L88.5 88.9L106 126Z" fill="#A6E8EB"/></svg>
   </span>
-  <button class="btn" id="btn-add" title="Видео (извлечь и перевести) или субтитры SRT/VTT/ASS (перевести) — не вместе">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Добавить</button>
-  <button class="btn ghost" id="btn-clear">Очистить</button>
+  <button class="btn" id="btn-add" title="Видео (извлечь и перевести) и субтитры SRT/VTT/ASS (перевести), можно вместе">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Файлы</button>
+  <button class="btn" id="btn-folder" title="Всё видео и субтитры из папки и вложенных папок">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Папка</button>
+  <button class="btn ghost danger" id="btn-clear">Очистить</button>
   <span class="sep" aria-hidden="true"></span>
   <label class="field-inline">Язык <input id="opt-lang" list="langs" autocomplete="off" spellcheck="false"></label>
   <label class="field-inline">Модель <select id="opt-model"></select></label>
   <span class="spacer"></span>
-  <span class="chip" id="mode-chip" hidden></span>
   <span class="estimate" id="estimate" hidden></span>
   <button class="btn primary" id="btn-run"></button>
 </div>
@@ -219,8 +232,8 @@ td.pv-dst textarea.changed{border-color:var(--accent);background:#1B2A2B}
     <div class="empty" id="empty">
       <svg width="88" height="88" viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#152024"/><path d="M64 22L47 25L29 44L6 64L24 92L22 126L39.5 88.9L49 87L64 76L79 87L88.5 88.9L106 126L104 92L122 64L99 44L81 25Z" fill="#85CED1"/><path d="M64 22L47 25L64 48Z" fill="#B7E6E8"/><path d="M64 22L81 25L64 48Z" fill="#B7E6E8"/><path d="M47 25L29 44L64 48Z" fill="#85CED1"/><path d="M81 25L99 44L64 48Z" fill="#85CED1"/><path d="M29 44L6 64L64 48Z" fill="#4E9FA3"/><path d="M99 44L122 64L64 48Z" fill="#4E9FA3"/><path d="M64 48L6 64L64 76Z" fill="#B7E6E8"/><path d="M64 48L122 64L64 76Z" fill="#B7E6E8"/><path d="M6 64L24 92L49 87Z" fill="#85CED1"/><path d="M122 64L104 92L79 87Z" fill="#85CED1"/><path d="M6 64L49 87L64 76Z" fill="#4E9FA3"/><path d="M122 64L79 87L64 76Z" fill="#4E9FA3"/><path d="M24 92L31.75 90.45L22 126Z" fill="#E6FAFB"/><path d="M104 92L96.25 90.45L106 126Z" fill="#E6FAFB"/><path d="M31.75 90.45L39.5 88.9L22 126Z" fill="#A6E8EB"/><path d="M96.25 90.45L88.5 88.9L106 126Z" fill="#A6E8EB"/></svg>
       <h2>Добавьте видео или субтитры</h2>
-      <p>Видео — извлечём дорожку субтитров и переведём. Файлы SRT, VTT, ASS — просто переведём. В одной очереди — что-то одно.</p>
-      <button class="btn primary" id="btn-add2">Выбрать файлы</button>
+      <p>Видео — извлечём дорожку субтитров и переведём. Файлы SRT, VTT, ASS — просто переведём. Сериалы и фильмы можно добавлять вместе.</p>
+      <div class="row"><button class="btn primary" id="btn-add2">Выбрать файлы</button><button class="btn" id="btn-folder2">Выбрать папку</button></div>
     </div>
     <div class="table-wrap" id="table-wrap" hidden>
       <table>
@@ -452,7 +465,9 @@ function jobOptions() {
 
 // ── State ─────────────────────────────────────────────────────────────────────
 // file: {id, path, name, kind:'video'|'subtitle', probe:'pending'|'probing'|'ok'|'error', probeErr,
-//        streams, stream, job: null|'queued'|'running'|'done'|'failed', pct, msg}
+//        streams, stream, job: null|'queued'|'running'|'done'|'failed', pct, msg, jobLang,
+//        match, showSel (see «Show knowledge base»), subs: subtitle file next to a video from a folder,
+//        have: a translation already lies next to the file (null = checking), haveKey, again: translate it anyway}
 const S = {
   files: [], nextId: 1, sel: null,
   running: false, cancelling: false, orphan: false,
@@ -462,10 +477,70 @@ const S = {
 const BITMAP = new Set(['hdmv_pgs_subtitle', 'dvd_subtitle', 'dvb_subtitle', 'xsub']);
 const translatable = s => s.translatable ?? !BITMAP.has(String(s.codec).toLowerCase());
 const sig = s => [s.language, s.codec, s.title].join('|');
-const queueMode = () => S.files.length ? S.files[0].kind : null;
 const fileById = id => S.files.find(f => f.id === id);
 const ready = f => f.kind === 'subtitle' || (f.probe === 'ok' && f.stream);
-const runnable = () => S.files.filter(f => ready(f) && f.job !== 'done');
+const translated = f => f.job === 'done' || (!!f.have && !f.again); // nothing to do unless asked
+const runnable = () => orderedFiles().filter(f => ready(f) && !translated(f));
+const inWork = f => S.running && (f.job === 'queued' || f.job === 'running');
+const plural = (n, one, few, many) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many);
+
+// ── Groups: one per season of a show, one per film ────────────────────────────
+function groupKey(f) {
+  const m = f.match;
+  if (!m) return '?';
+  const id = (f.showSel || '').startsWith('id:') ? f.showSel : '';
+  const season = (/^S(\d+)E/.exec(m.code || '') || [])[1] || '';
+  if (id) return id + '|' + season;
+  return (m.code ? 'show:' : 'film:') + (m.guess || '').toLowerCase() + '|' + (m.code ? season : yearOf(f));
+}
+const yearOf = f => (f.name.match(/[.\s_(]((?:19|20)\d\d)(?=[.\s_)]|$)/) || [])[1] || '';
+const sameGroup = (a, b) => a === b || (!!a.match && !!b.match && groupKey(a) === groupKey(b));
+function groups() {
+  const map = new Map();
+  for (const f of S.files) {
+    const k = groupKey(f);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(f);
+  }
+  const code = f => (f.match && f.match.code) || '';
+  return [...map].map(([key, files]) => ({ key, files: files.sort((a, b) => code(a).localeCompare(code(b), 'en', { numeric: true })) }));
+}
+const orderedFiles = () => groups().flatMap(g => g.files);
+function groupTitle(g) {
+  const f = g.files[0], m = f.match;
+  if (!m) return { kind: '', name: 'Определяю сериал…', meta: '' };
+  const id = (f.showSel || '').startsWith('id:') ? f.showSel.slice(3) : '';
+  const known = id && [...S.shows, m.show, ...(m.candidates || [])].find(s => s && s.id === id);
+  const season = (/^S(\d+)E/.exec(m.code || '') || [])[1];
+  const meta = [season ? 'сезон ' + Number(season) : m.code ? '' : yearOf(f),
+    id ? 'есть в базе' : f.showSel === 'new' ? 'новый в базе' : m.code ? 'без базы' : ''];
+  return { kind: m.code ? 'Сериал' : 'Фильм', name: (known && known.name) || m.guess || f.name, meta: meta.filter(Boolean).join(' · ') };
+}
+
+// ── Translations that already exist are not made again ────────────────────────
+function syncFiles() {
+  if (S.running) return;
+  const lang = jobOptions().lang;
+  for (const f of S.files) {
+    if (f.job === 'done' && f.jobLang !== lang) { f.job = null; f.pct = 0; } // done in another language
+    if (!ready(f)) continue;
+    const key = [f.path, f.stream ? f.stream.index : '', lang].join('|');
+    if (f.haveKey === key) continue;
+    f.haveKey = key; f.have = null; f.again = false;
+    api('/api/output-name', { path: f.path, lang, stream: f.kind === 'video' ? f.stream : null })
+      .then(r => !!r.exists, () => false)
+      .then(have => { if (f.haveKey === key) { f.have = have; renderSoon(); } });
+  }
+}
+let soonTimer;
+function renderSoon() { // many answers at once (a whole folder) → one redraw
+  if (!soonTimer) soonTimer = setTimeout(() => { soonTimer = 0; render(); }, 50);
+}
+function translateAgain(f, on) {
+  if (S.running) return;
+  if (f.job === 'done') { f.job = null; f.pct = 0; f.have = true; }
+  f.again = on; render();
+}
 
 // ── Notice ────────────────────────────────────────────────────────────────────
 let noticeTimer;
@@ -499,40 +574,59 @@ async function addFiles() {
     if (!files || !files.length) return;
     const other = files.filter(f => f.kind === 'other');
     const picked = files.filter(f => f.kind !== 'other');
-    const kinds = new Set(picked.map(f => f.kind));
     const skipped = other.length ? 'Не поддерживаются, пропущены: ' + other.map(f => basename(f.path)).join(', ') : '';
-    if (kinds.size > 1) {
-      notice('Выбраны и видео, и субтитры. Выберите что-то одно — ничего не добавлено.');
-      return;
-    }
     if (!picked.length) { notice(skipped || 'Не выбрано ни одного подходящего файла.'); return; }
-    const kind = picked[0].kind, mode = queueMode();
-    if (mode && mode !== kind) {
-      notice(mode === 'video'
-        ? 'В очереди уже видео. Чтобы переводить файлы субтитров, сначала очистите очередь — ничего не добавлено.'
-        : 'В очереди уже субтитры. Чтобы работать с видео, сначала очистите очередь — ничего не добавлено.');
-      return;
-    }
     if (skipped) notice(skipped, 'info'); else hideNotice();
-
-    const known = new Set(S.files.map(f => f.path.toLowerCase()));
-    const added = [];
-    for (const { path } of picked) {
-      if (known.has(path.toLowerCase())) continue;
-      known.add(path.toLowerCase());
-      const f = { id: S.nextId++, path, name: basename(path), kind, probe: kind === 'video' ? 'pending' : 'ok',
-                  probeErr: '', streams: [], stream: null, job: null, pct: 0, msg: '', match: null, showSel: null };
-      S.files.push(f); added.push(f);
-    }
-    if (added.length && S.sel == null) S.sel = added[0].id;
-    render();
-    matchShows(added);
-    await probeAll(added.filter(f => f.kind === 'video'));
+    await enqueue(picked);
   } catch (e) {
     notice('Не удалось открыть выбор файлов: ' + e.message);
   } finally {
     S.adding = false; render();
   }
+}
+
+async function addFolder() {
+  if (S.adding || S.running) return;
+  S.adding = true; render();
+  try {
+    const r = await api('/api/browse-folder', { lang: jobOptions().lang });
+    if (!r.folder) return;
+    const where = 'Папка «' + r.folder + '»: ';
+    if (!r.files.length) {
+      notice(where + (r.skipped ? 'только готовые переводы, переводить нечего.' : 'нет ни видео, ни субтитров.'), 'info');
+      return;
+    }
+    const queued = enqueue(r.files, added => {
+      const v = added.filter(f => f.kind === 'video').length, s = added.length - v;
+      const parts = [v && plural(v, 'видео', 'видео', 'видео'), s && plural(s, 'файл субтитров', 'файла субтитров', 'файлов субтитров')].filter(Boolean);
+      notice(where + (parts.length ? 'добавлено ' + parts.join(' и ') + '.' : 'всё уже в очереди.') +
+        (r.skipped ? ' Пропущены готовые переводы и повторы: ' + r.skipped + '.' : '') +
+        (r.truncated ? ' Папка слишком большая, взята только часть.' : ''), 'info');
+    });
+    await queued;
+  } catch (e) {
+    notice('Не удалось добавить папку: ' + e.message);
+  } finally {
+    S.adding = false; render();
+  }
+}
+
+async function enqueue(picked, report) {
+  const known = new Set(S.files.map(f => f.path.toLowerCase()));
+  const added = [];
+  for (const { path, kind, subs } of picked) {
+    if (known.has(path.toLowerCase())) continue;
+    known.add(path.toLowerCase());
+    const f = { id: S.nextId++, path, name: basename(path), kind, subs: subs || '', probe: kind === 'video' ? 'pending' : 'ok',
+                probeErr: '', note: '', streams: [], stream: null, job: null, pct: 0, msg: '', match: null, showSel: null,
+                have: null, haveKey: '', again: false };
+    S.files.push(f); added.push(f);
+  }
+  if (report) report(added);
+  if (added.length && !fileById(S.sel)) S.sel = added[0].id;
+  render();
+  await matchShows(added); // first: the default track is looked up within the group
+  await probeAll(added.filter(f => f.kind === 'video'));
 }
 
 async function probeAll(videos) {
@@ -543,7 +637,7 @@ async function probeAll(videos) {
 
 async function probe(f) {
   if (!fileById(f.id)) return; // removed meanwhile
-  f.probe = 'probing'; render();
+  f.probe = 'probing'; renderSoon();
   try {
     const { streams } = await api('/api/probe', { video_file: f.path });
     f.streams = streams || [];
@@ -554,12 +648,17 @@ async function probe(f) {
   } catch (e) {
     f.probe = 'error'; f.probeErr = e.message;
   }
-  render();
+  // Nothing usable inside, but there are subtitles next to the video: translate those.
+  if (f.probe === 'error' && f.subs && !S.files.some(x => x !== f && x.path.toLowerCase() === f.subs.toLowerCase())) {
+    f.note = f.name + ': ' + f.probeErr + ' Взяты субтитры, лежащие рядом.';
+    Object.assign(f, { kind: 'subtitle', path: f.subs, name: basename(f.subs), probe: 'ok', probeErr: '', streams: [], stream: null });
+  }
+  renderSoon();
 }
 
-// Same track as already chosen for other videos (by language+codec+title), else English, else the first text track.
+// Same track as already chosen for other videos of the group (by language+codec+title), else English, else the first text track.
 function pickDefaultStream(f, usable) {
-  const other = S.files.find(x => x !== f && x.kind === 'video' && x.stream);
+  const other = S.files.find(x => x !== f && x.kind === 'video' && x.stream && sameGroup(x, f));
   if (S.applyAll && other) {
     const m = usable.find(s => sig(s) === sig(other.stream));
     if (m) return m;
@@ -571,7 +670,7 @@ function chooseStream(f, s) {
   f.stream = s;
   if (S.applyAll) {
     for (const x of S.files) {
-      if (x === f || x.kind !== 'video' || x.probe !== 'ok') continue;
+      if (x === f || x.kind !== 'video' || x.probe !== 'ok' || !sameGroup(x, f) || translated(x)) continue;
       const m = x.streams.find(t => translatable(t) && sig(t) === sig(s));
       if (m) x.stream = m; // each file keeps its own stream index
     }
@@ -579,17 +678,19 @@ function chooseStream(f, s) {
   render();
 }
 
-function removeFile(id) {
-  if (S.running) return;
-  S.files = S.files.filter(f => f.id !== id);
-  if (S.sel === id) S.sel = S.files.length ? S.files[0].id : null;
+function removeFiles(files) {
+  const gone = new Set(files.filter(f => !inWork(f)));
+  S.files = S.files.filter(f => !gone.has(f));
+  if (!fileById(S.sel)) S.sel = S.files.length ? orderedFiles()[0].id : null;
   render();
 }
 
+// While a job runs only what is finished goes away: files in work and failed ones stay.
+const clearable = () => S.running ? S.files.filter(f => !inWork(f) && f.job !== 'failed') : S.files;
 function clearQueue() {
-  if (S.running || !S.files.length) return;
-  S.files = []; S.sel = null; S.lastSummary = ''; hideNotice();
-  render();
+  if (!clearable().length) return;
+  if (!S.running) { S.lastSummary = ''; hideNotice(); }
+  removeFiles(clearable());
 }
 
 // ── Running ───────────────────────────────────────────────────────────────────
@@ -597,9 +698,9 @@ function onRunClick() {
   if (S.running) { cancelJob(); return; }
   let files = runnable();
   if (!files.length) {
-    const doneAll = S.files.filter(ready);
+    const doneAll = orderedFiles().filter(ready);
     if (!doneAll.length) return;
-    if (!confirm('Все файлы уже переведены. Перевести заново?')) return;
+    if (!confirm('Все файлы уже переведены. Перевести заново? Готовые переводы и правки в них будут перезаписаны.')) return;
     files = doneAll;
   }
   startJob(files);
@@ -624,15 +725,18 @@ async function matchShows(files) {
     try {
       const m = await api('/api/show-match', { path: f.path });
       f.match = m;
-      // Same parsed name as a file already decided → same choice (one decision per season).
-      const twin = S.files.find(x => x !== f && x.showSel && x.match && x.match.guess === m.guess);
-      f.showSel = twin ? twin.showSel : m.show ? 'id:' + m.show.id : m.guess ? 'new' : 'none';
+      // Same parsed name as a file already decided → same choice (one decision per show).
+      const twin = S.files.find(x => x !== f && x.showSel && sameName(x, f));
+      // A film (no episode code) stays out of the catalog unless it is already there.
+      f.showSel = twin ? twin.showSel : m.show ? 'id:' + m.show.id : m.guess && m.code ? 'new' : 'none';
     } catch (_) { f.match = { guess: '' }; f.showSel = 'none'; }
   }));
   render();
 }
+// Files of one show; a film and a series with the same name are different things.
+const sameName = (a, b) => !!a.match && !!b.match && !!a.match.guess && a.match.guess === b.match.guess && !a.match.code === !b.match.code;
 function setShow(f, v) {
-  for (const x of S.files) if (x === f || (x.match && f.match && x.match.guess && x.match.guess === f.match.guess)) x.showSel = v;
+  for (const x of S.files) if (x === f || sameName(x, f)) x.showSel = v;
   render();
 }
 function showFields(f) {
@@ -651,11 +755,11 @@ function showSection(f) {
   if (m.guess) add('new', 'Создать новый: «' + m.guess + '»');
   for (const c of S.shows) add('id:' + c.id, c.name + eps(c.episodes));
   add('none', 'Без базы знаний');
-  const status = m.show && m.confident ? '✓ Найден в базе — имена и термины возьмутся оттуда и пополнятся.'
+  const status = m.show && m.confident && f.showSel === 'id:' + m.show.id ? '✓ Найден в базе — имена и термины возьмутся оттуда и пополнятся.'
     : f.showSel === 'new' ? 'Не найден в базе — будет создан новый сериал. Если он уже есть под другим названием, выберите его.'
-    : f.showSel === 'none' ? 'Без базы: глоссарий соберётся только для этой серии и не сохранится.'
+    : f.showSel === 'none' ? 'Без базы: имена и термины соберутся только для этого файла и не сохранятся.'
     : 'Выбран из каталога — название из файла запомнится для следующих серий.';
-  const others = S.files.filter(x => x !== f && x.match && x.match.guess && x.match.guess === m.guess).length;
+  const others = S.files.filter(x => x !== f && sameName(x, f)).length;
   return h('div', {},
     h('div', { class: 'label', text: 'Сериал (база знаний)' + (m.code ? ' · ' + m.code : '') }),
     h('select', { class: 'show-select', disabled: S.running, 'aria-label': 'Сериал',
@@ -704,8 +808,8 @@ async function updateEstimate() {
 }
 
 function startJob(files) {
-  const items = jobItems(files);
-  for (const f of files) { f.job = 'queued'; f.pct = 0; f.msg = ''; }
+  const items = jobItems(files), lang = jobOptions().lang;
+  for (const f of files) { f.job = 'queued'; f.pct = 0; f.msg = ''; f.jobLang = lang; }
   S.jobFiles = files; S.jobPct = 0; S.lastSummary = '';
   saveOptions(); hideNotice();
   logLine('── Запуск: ' + files.length + ' файл(ов) ──');
@@ -770,7 +874,11 @@ function finishJob(myId) {
   for (const f of S.jobFiles) if (f.job === 'queued' || f.job === 'running') { f.job = null; f.pct = 0; }
   render();
   // New shows were created and aliases learned: refresh the catalog and re-match the queue.
-  loadShows().then(() => matchShows(S.files.filter(f => f.showSel === 'new')));
+  loadShows().then(() => {
+    const fresh = S.files.filter(f => f.showSel === 'new');
+    for (const f of fresh) f.showSel = null; // or they would copy «new» from each other and create the show twice
+    return matchShows(fresh);
+  });
 }
 
 async function cancelJob() {
@@ -787,7 +895,7 @@ function onEvent(ev) {
     case 'file_status':
       if (!f) return;
       if (ev.file_status === 'running') f.job = 'running';
-      else if (ev.file_status === 'done') { f.job = 'done'; f.pct = 100; }
+      else if (ev.file_status === 'done') { f.job = 'done'; f.pct = 100; f.have = true; f.again = false; }
       else if (ev.file_status === 'failed') { f.job = 'failed'; f.msg = ev.message || ''; }
       render(); return;
     case 'file_progress':
@@ -812,14 +920,12 @@ function onEvent(ev) {
 
 // ── Rendering ─────────────────────────────────────────────────────────────────
 function render() {
-  const mode = queueMode();
-  $('mode-chip').hidden = !mode;
-  $('mode-chip').textContent = mode === 'video' ? 'Видео → извлечь и перевести' : 'Субтитры → перевести';
+  syncFiles();
   $('empty').hidden = S.files.length > 0;
   $('table-wrap').hidden = S.files.length === 0;
 
   const tb = $('rows');
-  tb.replaceChildren(...S.files.map(rowFor));
+  tb.replaceChildren(...groups().flatMap(g => [groupRow(g), ...g.files.map(rowFor)]));
   renderButtons();
   renderSummary();
   renderInspector();
@@ -835,6 +941,7 @@ function rowStatus(f) {
   if (f.probe === 'probing' || f.probe === 'pending') return { text: 'Анализ…', cls: 'run', bar: 0, barCls: '' };
   if (f.probe === 'error') return { text: 'Не подходит', cls: 'err', bar: 0, barCls: '' };
   if (f.kind === 'video' && !f.stream) return { text: 'Выбрать дорожку', cls: 'need', bar: 0, barCls: '' };
+  if (translated(f)) return { text: 'Переведён', cls: '', bar: 0, barCls: '' };
   return { text: 'Готов', cls: '', bar: 0, barCls: '' };
 }
 
@@ -849,9 +956,21 @@ function trackLabel(f) {
   return [s.language || 'und', codecName(s.codec), '0:' + s.index].join(' · ');
 }
 
+function groupRow(g) {
+  const t = groupTitle(g), n = g.files.length;
+  const done = g.files.filter(translated).length;
+  return h('tr', { class: 'grp' },
+    h('td', { colspan: 2 }, h('div', { class: 'g' },
+      t.kind && h('span', { class: 'kind', text: t.kind }), h('b', { text: t.name, title: t.name }), h('span', { class: 'm', text: t.meta }))),
+    h('td', {}, h('div', { class: 'g end' }, h('span', { class: 'm',
+      text: S.running || done === n ? 'готово ' + done + ' из ' + n : 'к переводу ' + (n - done) + ' из ' + n }))),
+    h('td', { class: 'c-x' }, h('button', { class: 'x', 'aria-label': 'Убрать группу «' + t.name + '»', title: 'Убрать всю группу',
+      disabled: S.running, onclick: () => removeFiles(g.files) }, '✕')));
+}
+
 function rowFor(f) {
   const st = rowStatus(f), pn = prettyName(f.name);
-  const tr = h('tr', { class: f.id === S.sel ? 'sel' : null, 'data-id': f.id, title: f.path,
+  const tr = h('tr', { class: 'item' + (f.id === S.sel ? ' sel' : ''), 'data-id': f.id, title: f.path,
     onclick: e => { if (!e.target.closest('.x')) { S.sel = f.id; render(); } } },
     h('td', { class: 'c-name' },
       h('div', { class: 'name' },
@@ -864,7 +983,7 @@ function rowFor(f) {
         h('span', { class: 'bar ' + st.barCls }, h('i', { style: 'width:' + st.bar + '%' })),
         h('span', { class: 'st ' + st.cls, text: st.text }))),
     h('td', { class: 'c-x' },
-      h('button', { class: 'x', 'aria-label': 'Убрать из очереди', disabled: S.running, onclick: () => removeFile(f.id) }, '✕')));
+      h('button', { class: 'x', 'aria-label': 'Убрать из очереди', disabled: inWork(f), onclick: () => removeFiles([f]) }, '✕')));
   return tr;
 }
 
@@ -874,9 +993,9 @@ function renderRow(f) {
 }
 
 function renderButtons() {
-  $('btn-add').disabled = S.running || S.adding;
-  $('btn-add2').disabled = S.running || S.adding;
-  $('btn-clear').disabled = S.running || !S.files.length;
+  for (const id of ['btn-add', 'btn-add2', 'btn-folder', 'btn-folder2']) $(id).disabled = S.running || S.adding;
+  $('btn-clear').disabled = !clearable().length;
+  $('btn-clear').title = S.running ? 'Убрать готовые, остальные продолжат переводиться' : 'Убрать всё из очереди (файлы на диске останутся)';
   const run = $('btn-run');
   if (S.running) {
     run.className = 'btn stop';
@@ -885,12 +1004,12 @@ function renderButtons() {
     return;
   }
   run.className = 'btn primary';
-  const busy = S.files.some(f => f.probe === 'probing' || f.probe === 'pending');
+  const busy = S.files.some(f => f.probe === 'probing' || f.probe === 'pending' || !f.match || (ready(f) && f.have === null));
   const needTrack = S.files.some(f => f.kind === 'video' && f.probe === 'ok' && !f.stream);
   const todo = runnable().length, readyAll = S.files.filter(ready).length;
   run.textContent = todo ? '▶ Запустить' + (todo > 1 ? ' (' + todo + ')' : '') : readyAll ? '↻ Перевести заново' : '▶ Запустить';
   run.disabled = U.installing || busy || needTrack || readyAll === 0;
-  run.title = busy ? 'Идёт анализ видео…' : needTrack ? 'Выберите дорожку для всех видео' : '';
+  run.title = busy ? 'Идёт анализ файлов…' : needTrack ? 'Выберите дорожку для всех видео' : '';
 }
 
 function renderSummary() {
@@ -904,7 +1023,7 @@ function renderSummary() {
   bar.hidden = true;
   const n = S.files.length;
   if (!n) { $('job-summary').textContent = ''; return; }
-  const done = S.files.filter(f => f.job === 'done').length, failed = S.files.filter(f => f.job === 'failed').length;
+  const done = S.files.filter(translated).length, failed = S.files.filter(f => f.job === 'failed').length;
   let t = n + ' в очереди';
   if (done) t += ' · ' + done + ' готово';
   if (failed) t += ' · ' + failed + ' с ошибкой';
@@ -923,6 +1042,7 @@ function renderInspector() {
       h('div', { class: 'label', text: f.kind === 'video' ? 'Видео' : 'Субтитры' }),
       h('div', { class: 'insp-title', text: pn.ep ? pn.ep + ' · ' + pn.title : f.name }),
       h('div', { class: 'path', text: f.path })),
+    f.note && h('div', { class: 'hint', text: f.note }),
     showSection(f),
   ];
 
@@ -930,7 +1050,7 @@ function renderInspector() {
     if (f.probe === 'probing' || f.probe === 'pending') parts.push(h('div', { class: 'hint', text: 'Читаю дорожки…' }));
     else if (f.probe === 'error') parts.push(h('div', { class: 'errbox', text: f.probeErr }));
     else {
-      const others = S.files.filter(x => x.kind === 'video' && x.probe === 'ok').length - 1;
+      const others = S.files.filter(x => x !== f && x.kind === 'video' && x.probe === 'ok' && sameGroup(x, f)).length;
       parts.push(h('fieldset', { class: 'tracks' },
         h('legend', { class: 'label', text: 'Дорожка субтитров' }),
         f.streams.map(s => {
@@ -943,7 +1063,7 @@ function renderInspector() {
         }),
         others > 0 && h('label', { class: 'check' },
           h('input', { type: 'checkbox', checked: S.applyAll, onchange: e => { S.applyAll = e.target.checked; if (S.applyAll && f.stream) chooseStream(f, f.stream); } }),
-          'Такую же дорожку — во всех видео (' + others + ')')));
+          'Такую же дорожку — во всех сериях (' + others + ')')));
     }
   }
 
@@ -953,7 +1073,11 @@ function renderInspector() {
   if (ready(f)) parts.push(outBox);
 
   if (f.job === 'failed' && f.msg) parts.push(h('div', {}, h('div', { class: 'label', text: 'Ошибка' }), h('div', { class: 'errbox', text: f.msg })));
-  else if (f.job === 'done') parts.push(h('div', { class: 'hint', text: '✓ Переведено.' }));
+  else if (ready(f) && (f.job === 'done' || f.have)) parts.push(h('div', {},
+    h('div', { class: 'hint', text: f.again ? 'Будет переведён заново: готовый перевод и правки в нём перезапишутся.'
+      : f.job === 'done' ? '✓ Переведено.' : '✓ Перевод уже лежит рядом с файлом, поэтому заново он не запустится.' }),
+    h('button', { class: 'btn', style: 'margin-top:8px', disabled: S.running, onclick: () => translateAgain(f, !f.again) },
+      f.again ? 'Оставить как есть' : 'Перевести заново')));
 
   const resume = h('div', { class: 'hint', id: 'resume-info' });
   if (f.kind === 'subtitle') parts.push(resume);
@@ -1336,6 +1460,8 @@ function closePreview() {
 // ── Wiring ────────────────────────────────────────────────────────────────────
 $('btn-add').onclick = addFiles;
 $('btn-add2').onclick = addFiles;
+$('btn-folder').onclick = addFolder;
+$('btn-folder2').onclick = addFolder;
 $('btn-clear').onclick = clearQueue;
 $('btn-run').onclick = onRunClick;
 $('notice-x').onclick = hideNotice;
@@ -1367,12 +1493,12 @@ $('btn-log').onclick = () => {
 };
 let langTimer;
 for (const id of ['opt-lang']) $(id).addEventListener('input', () => {
-  saveOptions(); clearTimeout(langTimer); langTimer = setTimeout(renderInspector, 300);
+  saveOptions(); clearTimeout(langTimer); langTimer = setTimeout(render, 300);
 });
 // Dropping a file would navigate the window away from the app; paths aren't available to the page anyway.
 for (const t of ['dragover', 'drop']) window.addEventListener(t, e => {
   e.preventDefault();
-  if (t === 'drop') notice('Перетаскивание пока не поддерживается — нажмите «Добавить».', 'info');
+  if (t === 'drop') notice('Перетаскивание пока не поддерживается — нажмите «Файлы» или «Папка».', 'info');
 });
 
 // A job may already be running (page reloaded): show it and wait for it to end.

@@ -13,7 +13,7 @@ import (
 	"github.com/kirakashin/subletool/internal/library"
 )
 
-func TestCheckSingleKind(t *testing.T) {
+func TestCheckItems(t *testing.T) {
 	v := batchItem{VideoFile: "a.mkv"}
 	s := batchItem{SRTFile: "a.srt"}
 	cases := []struct {
@@ -23,12 +23,12 @@ func TestCheckSingleKind(t *testing.T) {
 	}{
 		{"only videos", []batchItem{v, v}, true},
 		{"only subtitles", []batchItem{s, s}, true},
-		{"mixed", []batchItem{v, s}, false},
+		{"mixed", []batchItem{v, s}, true},
 		{"both fields", []batchItem{{VideoFile: "a.mkv", SRTFile: "a.srt"}}, false},
 		{"empty item", []batchItem{{}}, false},
 	}
 	for _, c := range cases {
-		if err := checkSingleKind(c.items); (err == nil) != c.ok {
+		if err := checkItems(c.items); (err == nil) != c.ok {
 			t.Errorf("%s: err = %v, want ok=%v", c.name, err, c.ok)
 		}
 	}
@@ -57,6 +57,53 @@ func TestCheckOutputs(t *testing.T) {
 	e1.VideoFile, e2.VideoFile = p("S01E01.mkv"), p("S01E02.mkv")
 	if err := checkOutputs([]batchItem{e1, e2}, "Russian"); err != nil {
 		t.Errorf("distinct episodes rejected: %v", err)
+	}
+}
+
+func TestBrowseFolder(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"Film.mkv", "Film.en.srt", "Talk.srt", "Talk.de.srt"} {
+		os.WriteFile(filepath.Join(dir, n), nil, 0o644)
+	}
+	picked := dir
+	defer func(old func(string) (string, error)) { pickFolder = old }(pickFolder)
+	pickFolder = func(string) (string, error) { return picked, nil }
+
+	s := startTestServer(t)
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	if _, err := c.Get(s.URL()); err != nil {
+		t.Fatal(err)
+	}
+	ask := func() (got struct {
+		Folder string
+		Files  []struct{ Path, Kind, Subs string }
+	}) {
+		resp, err := c.Post(s.Addr()+"/api/browse-folder", "application/json", strings.NewReader(`{"lang":"German"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := ask()
+	if got.Folder != filepath.Base(dir) || len(got.Files) != 2 || got.Files[0].Subs == "" {
+		t.Fatalf("answer = %+v", got)
+	}
+	for _, n := range []string{"Film.mkv", "Film.en.srt", "Talk.srt"} {
+		if _, err := s.checkPath(filepath.Join(dir, n)); err != nil {
+			t.Errorf("%s must be allowed: %v", n, err)
+		}
+	}
+	if _, err := s.checkPath(filepath.Join(dir, "Talk.de.srt")); err == nil {
+		t.Error("a skipped file must not be allowed")
+	}
+	picked = "" // cancelled
+	if got := ask(); got.Folder != "" || got.Files == nil || len(got.Files) != 0 {
+		t.Errorf("cancelled: %+v", got)
 	}
 }
 

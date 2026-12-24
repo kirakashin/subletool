@@ -42,3 +42,16 @@ func PickFiles(title string, filters ...FileFilter) ([]string, error) {
 	}
 	return paths, err
 }
+
+// PickFolder shows a native folder dialog. A cancelled dialog returns "", nil.
+func PickFolder(title string) (string, error) {
+	opts := []zenity.Option{zenity.Title(title), zenity.Directory()}
+	if dialogOwner != nil {
+		opts = append(opts, zenity.Attach(dialogOwner), zenity.Modal())
+	}
+	path, err := zenity.SelectFile(opts...)
+	if errors.Is(err, zenity.ErrCanceled) {
+		return "", nil
+	}
+	return path, err
+}

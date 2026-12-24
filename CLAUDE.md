@@ -75,10 +75,15 @@ which `WindowOptions.IconId` relies on).
   `fetch()` + `ReadableStream`, not `EventSource` (GET-only). `WriteTimeout` is 0 for SSE; keepalive every 20s.
 - One job at a time (`Server.startJob`), `/api/cancel` cancels it; panics in jobs and in per-file goroutines
   (`safeGo`) become errors. SSE is written by one goroutine (`sseStream`) so a slow client never blocks the job.
-- File paths: the API accepts only paths returned by `/api/browse` (`checkPath`). `/api/batch` also rejects
-  mixed queues (`checkSingleKind`) and output collisions (`checkOutputs`), and clamps numeric options.
+- File paths: the API accepts only paths returned by `/api/browse` and `/api/browse-folder` (`checkPath`). A queue may mix videos
+  and subtitle files; `/api/batch` rejects output collisions (`checkOutputs`), and clamps numeric options.
 - A `translate.ErrFatal` error (bad key, quota, unknown model) cancels the whole batch via context cause.
-- Endpoints: browse, status, probe, check-resume, output-name, batch (SSE), cancel, key, settings, models,
+- Folder scan (`media.ScanFolder`): each film/episode comes up once — skips translations into the target language, tracks extracted
+  earlier, other language versions; `subs` = subtitles next to a video, used by the UI when the video has no text track.
+- Queue in the UI: `groups()` = one per show season / film (`groupKey`); `syncFiles()` asks `/api/output-name` whether a translation
+  already exists (`f.have`) → such files are skipped unless `f.again`; "Clear" during a job removes only finished files
+  (`S.jobFiles` keeps the indexes for events).
+- Endpoints: browse, browse-folder, status, probe, check-resume, output-name, batch (SSE), cancel, key, settings, models,
   estimate, shows, show-match, show (GET/POST), show-delete, show-merge, info, shortcut, preview, preview-save,
   show-rename, update, update-install, update-page.
 - Self-update (`internal/update`, `server/update.go`, UI state `U`): GitHub is asked at most once a day (cache in
