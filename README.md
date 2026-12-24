@@ -13,6 +13,7 @@ One executable, no installer. It opens in its own window on Windows and in your 
 
 - Extracts subtitle tracks from MKV, MP4 and other videos with `ffmpeg`, then translates them. SRT, VTT and ASS files can be translated directly.
 - Keeps names, gender and forms of address consistent: it builds a glossary for each show and reuses it in later episodes.
+- Takes a whole folder: seasons and films are sorted into groups, and files that are already translated are skipped.
 - Translates whole seasons at once, in parallel, with an optional requests-per-minute limit.
 - Shows an estimate of cost and time before you start.
 - Continues an interrupted translation from where it stopped.
